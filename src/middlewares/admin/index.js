@@ -3,6 +3,7 @@ const { pool } = require('../../config/database');
 
 const coupon_Validator = require('../../utils/Validator/coupon_Validator.js');
 const isValidator = require('../../utils/Validator/admin_Validator.js');
+const { userMessage } = require('../../utils/Validator/joiMessage.js');
 
 // [GET] 42 : 管理者查看註冊用戶資料
 async function getUserinfo(req, res, next) {
@@ -71,7 +72,7 @@ async function patchUserPurview(req, res, next) {
   );
 
   if (error) {
-    const message = error.details[0]?.message || '欄位驗證錯誤';
+    const message = userMessage(error);
     resStatus({
       res: res,
       status: 400,

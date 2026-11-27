@@ -1,7 +1,9 @@
 const Joi = require('joi');
+const { ROLES } = require('../permissions');
 
 const supportedLanguages = ['zh-TW', 'en-US'];
-const supportedRoles = ['admin', 'user'];
+// API 接受五種角色值與小寫 'user'（controller 寫入前正規化成 'User'）
+const supportedRoles = [...ROLES, 'user'];
 const supportedStatuses = ['','1', '2'];
 
 // UUID 驗證
@@ -60,17 +62,17 @@ const userDetailinfoSchema = Joi.object({
 // 44
 const userPurviewSchema = Joi.object({
   user_ids: Joi.array().items(UUIDField).min(1).required().messages({
-    'array.base': 'user_ids 必須為 UUID 陣列',
-    'array.min': 'user_ids 至少需包含一個 UUID',
-    'any.required': 'user_ids 為必填欄位',
+    'array.base': '「使用者」必須為 UUID 陣列',
+    'array.min': '「使用者」至少需包含一個 UUID',
+    'any.required': '「使用者」為必填欄位',
   }),
   role: Joi.string()
     .valid(...supportedRoles)
     .required()
     .messages({
-      'any.required': 'role 為必填欄位',
-      'any.only': 'role 僅支援 admin 或 user',
-      'string.empty': 'role 不可為空',
+      'any.required': '「角色」為必填欄位',
+      'any.only': '「角色」不是系統提供的選項',
+      'string.empty': '「角色」不可為空',
     }),
 });
 
