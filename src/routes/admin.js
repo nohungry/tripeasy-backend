@@ -4,17 +4,17 @@ const controller = require('../controllers/admin');
 
 // middleware 的內容
 const auth = require('../middlewares/auth');
-const authRole = require('../middlewares/authorizeRoles');
+const requirePermission = require('../middlewares/requirePermission');
 const mw = require('../middlewares/admin/index');
 
 // [GET] 42 : 管理者查看註冊用戶資料
-router.get('/members', auth, authRole('admin'), mw.getUserinfo, controller.get_userinfo);
+router.get('/members', auth, requirePermission('member:read'), mw.getUserinfo, controller.get_userinfo);
 
 // [GET] 43 : 管理者查看註冊用戶詳細資料
 router.get(
   '/members/:user_id',
   auth,
-  authRole('admin'),
+  requirePermission('member:read'),
   mw.getUserDetailinfo,
   controller.get_userDetailinfo
 );
@@ -23,7 +23,7 @@ router.get(
 router.patch(
   '/members/roles',
   auth,
-  authRole('admin'),
+  requirePermission('role:write'),
   mw.patchUserPurview,
   controller.patch_userPurview
 );
@@ -32,28 +32,28 @@ router.patch(
 router.get(
   '/members/list/:user_id',
   auth,
-  authRole('admin'),
+  requirePermission('member:read'),
   mw.getUserSearch,
   controller.get_userSearch
 );
 
 // [POST] 53 : 管理者新增異動通知
-router.post('/change-info', auth, authRole('admin'), mw.post_Changeinfo, controller.post_Changeinfo);
+router.post('/change-info', auth, requirePermission('changeinfo:write'), mw.post_Changeinfo, controller.post_Changeinfo);
 
 // [GET] 54 : 管理者查看異動通知
-router.get('/change-info', auth, authRole('admin'), mw.get_Changeinfo, controller.get_Changeinfo);
+router.get('/change-info', auth, requirePermission('changeinfo:read'), mw.get_Changeinfo, controller.get_Changeinfo);
 
 // [PATCH] 55 : 管理者修改異動通知
-router.patch('/change-info', auth, authRole('admin'), mw.patch_Changeinfo, controller.patch_Changeinfo);
+router.patch('/change-info', auth, requirePermission('changeinfo:write'), mw.patch_Changeinfo, controller.patch_Changeinfo);
 
 // [DELETE] 56 : 管理者刪除異動通知
-router.delete('/change-info', auth, authRole('admin'), mw.delete_Changeinfo, controller.delete_Changeinfo);
+router.delete('/change-info', auth, requirePermission('changeinfo:write'), mw.delete_Changeinfo, controller.delete_Changeinfo);
 
 // [GET] 編號 68 : 管理者查看使用者的優惠卷清單
 router.get(
   '/members/:user_id/coupons',
   auth,
-  authRole('admin'),
+  requirePermission('coupon:read'),
   mw.get_userCoupon,
   controller.get_user_couponList
 );
@@ -62,7 +62,7 @@ router.get(
 router.delete(
   '/members/:user_id/coupons/unbind',
   auth,
-  authRole('admin'),
+  requirePermission('coupon:write'),
   mw.delete_userCoupon,
   controller.delete_user_couponAssign
 );
@@ -71,7 +71,7 @@ router.delete(
 router.post(
   '/orders/:order_id/refund',
   auth,
-  authRole('admin'),
+  requirePermission('order:refund'),
   mw.postRefundOrder,
   controller.post_refundOrder
 );
