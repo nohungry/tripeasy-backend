@@ -9,7 +9,7 @@ async function changeRoles(client, operatorId, userIds, role) {
 
   if (userIds.includes(operatorId)) throw new TradeError(400, '不能修改自己的角色');
 
-  // ORDER BY user_id 不可移除：無環論證靠它（見 docs/lock-order.md §12，由 test_target_is_locked_in_same_ordered_pass 釘住）
+  // ORDER BY user_id 不可移除：無環論證靠它（見 docs/lock-order.md §12）。test_target_is_locked_in_same_ordered_pass 在 ctid 前提成立時（較大 id 的 admin 實體位置在目標之前）拿掉它必紅
   const locked = await client.query(
     `SELECT user_id, role FROM public."user"
      WHERE role = 'admin' OR user_id = ANY($1::uuid[])
