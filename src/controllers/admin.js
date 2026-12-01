@@ -2,7 +2,16 @@ const resStatus = require('../utils/resStatus');
 const { pool } = require('../config/database');
 const { CONFLICT } = require('http-status-codes');
 const { escapeLike } = require('../utils/sqlText');
-const { TradeError, refundOrder, ORDER_STATUS } = require('../utils/trade');
+const {
+  TradeError,
+  refundOrder,
+  ORDER_STATUS,
+  computePayable,
+  orderTimeoutMinutes,
+  tradeLimitSeconds,
+} = require('../utils/trade');
+const { orderColumns, baseFields } = require('../utils/orderRead');
+const { paymentResultLabel } = require('../utils/orderStatus');
 const { changeRoles } = require('../utils/roles');
 
 // [GET] 42 : 管理者查看註冊用戶資料（含角色、總數，支援關鍵字與角色篩選）
@@ -345,7 +354,161 @@ async function post_refundOrder(req, res, next) {
   }
 }
 
+// [GET] 管理者查看訂單列表（唯讀：不開交易、不呼叫 expireIfOverdue；資料與 total 同一語句）
+async function get_adminOrders(req, res, next) {
+  try {
+    const { page, limit, payment_status, keyword, date_from, date_to } = req.query;
+    const statuses = payment_status ? payment_status.split(',').map(Number) : null;
+    const kw = keyword ? escapeLike(keyword) : null;
+
+    // $1 期限分鐘、$2 交易時限秒（orderColumns 用）、$3 狀態、$4 關鍵字、$5／$6 日期、$7 limit、$8 offset
+    const { rows } = await pool.query(
+      `WITH filtered AS (
+         SELECT o.order_id, o.created_at, o.payment_status, u.name, u.email
+         FROM public."orders" o JOIN public."user" u ON u.user_id = o.user_id
+         WHERE ($3::int[] IS NULL OR o.payment_status = ANY($3::int[]))
+           AND ($4::text IS NULL
+                OR o.order_id::text ILIKE $4::text || '%' ESCAPE '\\'
+                OR u.email ILIKE '%' || $4::text || '%' ESCAPE '\\')
+           AND ($5::date IS NULL OR (o.created_at AT TIME ZONE 'Asia/Taipei')::date >= $5::date)
+           AND ($6::date IS NULL OR (o.created_at AT TIME ZONE 'Asia/Taipei')::date <= $6::date)
+       )
+       SELECT p.*, t.total
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN LATERAL (
+         SELECT ${orderColumns('f')}, f.name, f.email, first.title AS first_item_title
+         FROM filtered f
+         LEFT JOIN LATERAL (
+           SELECT tr.title
+           FROM public."order_item" oi JOIN public."tour" tr ON tr.tour_id = oi.tour_id
+           WHERE oi.order_id = f.order_id
+           ORDER BY oi.created_at, oi.order_item_id LIMIT 1
+         ) first ON TRUE
+         ORDER BY f.created_at DESC, f.order_id
+         LIMIT $7 OFFSET $8
+       ) p ON TRUE
+       ORDER BY p.created_at DESC, p.order_id`,
+      [
+        orderTimeoutMinutes(),
+        tradeLimitSeconds(),
+        statuses,
+        kw,
+        date_from || null,
+        date_to || null,
+        limit,
+        (page - 1) * limit,
+      ]
+    );
+
+    const data = [];
+    for (const row of rows.filter((r) => r.order_id !== null)) {
+      const money = await computePayable(pool, row.order_id);
+      const base = baseFields(row);
+      data.push({
+        order_id: base.order_id,
+        created_at: base.created_at,
+        payment_status: base.payment_status,
+        status_label: base.status_label,
+        payment_in_progress: base.payment_in_progress,
+        is_overdue: base.is_overdue,
+        deadline: base.deadline,
+        payable: money.payable,
+        member: { name: row.name, email: row.email },
+        first_item_title: row.first_item_title,
+      });
+    }
+
+    resStatus({ res, status: 200, message: '查詢成功', dbdata: { data, total: rows[0].total } });
+  } catch (error) {
+    console.error('❌ 伺服器內部錯誤:', error);
+    next(error);
+  }
+}
+
+// [GET] 管理者查看訂單詳情（唯讀）
+async function get_adminOrder(req, res, next) {
+  try {
+    const { order_id } = req.params;
+    const params = [orderTimeoutMinutes(), tradeLimitSeconds()];
+
+    const orderRepo = await pool.query(
+      `SELECT ${orderColumns('o')}, o.address, o.phone, o.payment_type, u.user_id, u.name, u.email
+       FROM public."orders" o JOIN public."user" u ON u.user_id = o.user_id
+       WHERE o.order_id = $3`,
+      [...params, order_id]
+    );
+    if (orderRepo.rowCount === 0) {
+      return resStatus({ res, status: 404, message: '查無此訂單項目' });
+    }
+    const row = orderRepo.rows[0];
+
+    const items = await pool.query(
+      `SELECT oi.order_item_id, oi.tour_id, t.title, t.cover_image, oi.quantity, oi.start_date,
+              oi.end_date, oi.room_type, oi.total_price, oi.discount_price
+       FROM public."order_item" oi JOIN public."tour" t ON t.tour_id = oi.tour_id
+       WHERE oi.order_id = $1
+       ORDER BY oi.created_at, oi.order_item_id`,
+      [order_id]
+    );
+    const payments = await pool.query(
+      `SELECT p.payment_id, p.created_at, p.result_time, p.payment_status, p.payment_method,
+              (p.result_time IS NULL AND p.created_at + make_interval(secs => $2) > now()) AS in_window
+       FROM public."payment" p WHERE p.order_id = $1 ORDER BY p.created_at DESC, p.payment_id`,
+      [order_id, tradeLimitSeconds()]
+    );
+    const coupon = await pool.query(
+      `SELECT c.code, c.discount, uc.status
+       FROM public."user_coupon" uc JOIN public."coupon" c ON c.coupon_id = uc.coupon_id
+       WHERE uc.order_id = $1 ORDER BY uc.created_at, uc.user_coupon_id LIMIT 1`,
+      [order_id]
+    );
+    const pointRecords = await pool.query(
+      `SELECT point_id, created_at, type, point
+       FROM public."point_record" WHERE order_id = $1 ORDER BY created_at, point_id`,
+      [order_id]
+    );
+    // 已使用的點數：保留（減少_確認中）與已扣（減少）；退款的 退款退回／退款收回 不計入
+    const used = await pool.query(
+      `SELECT COALESCE(SUM(-point) FILTER (WHERE type IN ('減少_確認中', '減少')), 0)::int AS used_point
+       FROM public."point_record" WHERE order_id = $1`,
+      [order_id]
+    );
+    const money = await computePayable(pool, order_id);
+
+    const c = coupon.rows[0];
+    resStatus({
+      res,
+      status: 200,
+      message: '查詢成功',
+      dbdata: {
+        ...baseFields(row),
+        shipping: { address: row.address, phone: row.phone, payment_type: row.payment_type },
+        money,
+        items: items.rows,
+        payments: payments.rows.map((p) => ({
+          payment_id: p.payment_id,
+          created_at: p.created_at,
+          result_time: p.result_time,
+          result: paymentResultLabel(p),
+          payment_method: p.payment_method,
+        })),
+        discount: {
+          coupon: c ? { code: c.code, discount: Number(c.discount), status: c.status } : null,
+          used_point: used.rows[0].used_point,
+        },
+        point_records: pointRecords.rows,
+        member: { user_id: row.user_id, name: row.name, email: row.email },
+      },
+    });
+  } catch (error) {
+    console.error('❌ 伺服器內部錯誤:', error);
+    next(error);
+  }
+}
+
 module.exports = {
+  get_adminOrders,
+  get_adminOrder,
   post_refundOrder,
   get_userinfo,
   get_userDetailinfo,

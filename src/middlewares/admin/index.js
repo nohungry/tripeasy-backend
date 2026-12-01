@@ -3,6 +3,8 @@ const { pool } = require('../../config/database');
 
 const coupon_Validator = require('../../utils/Validator/coupon_Validator.js');
 const isValidator = require('../../utils/Validator/admin_Validator.js');
+const adminOrders_Validator = require('../../utils/Validator/adminOrders_Validator.js');
+const orders_Validator = require('../../utils/Validator/orders_Validator.js');
 const { userMessage } = require('../../utils/Validator/joiMessage.js');
 
 // [GET] 42 : 管理者查看註冊用戶資料
@@ -417,7 +419,28 @@ async function postRefundOrder(req, res, next) {
   }
 }
 
+// [GET] 管理者查看訂單列表
+async function getAdminOrders(req, res, next) {
+  const { error, value } = adminOrders_Validator.adminOrderListSchema.validate(req.query, { abortEarly: false });
+  if (error) {
+    return resStatus({ res, status: 400, message: userMessage(error) });
+  }
+  req.query = value;
+  next();
+}
+
+// [GET] 管理者查看訂單詳情
+async function getAdminOrder(req, res, next) {
+  const { error } = orders_Validator.orderIDSchema.validate(req.params);
+  if (error) {
+    return resStatus({ res, status: 400, message: userMessage(error) });
+  }
+  next();
+}
+
 module.exports = {
+  getAdminOrders,
+  getAdminOrder,
   postRefundOrder,
   get_userCoupon,
   delete_userCoupon,

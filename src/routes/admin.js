@@ -67,6 +67,12 @@ router.delete(
   controller.delete_user_couponAssign
 );
 
+// [GET] 管理者查看訂單列表
+router.get('/orders', auth, requirePermission('order:read'), mw.getAdminOrders, controller.get_adminOrders);
+
+// [GET] 管理者查看訂單詳情
+router.get('/orders/:order_id', auth, requirePermission('order:read'), mw.getAdminOrder, controller.get_adminOrder);
+
 // [POST] 管理者退款（R2：手動標記已退款，歸還點數與優惠券、收回回饋點數）
 router.post(
   '/orders/:order_id/refund',
