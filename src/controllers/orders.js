@@ -2,7 +2,7 @@ const resStatus = require('../utils/resStatus');
 const { pool } = require('../config/database');
 const { computePayable, orderTimeoutMinutes, tradeLimitSeconds } = require('../utils/trade');
 const { paymentResultLabel } = require('../utils/orderStatus');
-const { orderColumns, baseFields } = require('../utils/orderRead');
+const { orderColumns, baseFields, orderItems, orderPayments } = require('../utils/orderRead');
 
 // [GET] 我的訂單列表
 async function get_orders(req, res, next) {
@@ -78,20 +78,8 @@ async function get_order(req, res, next) {
     }
     const row = orderRepo.rows[0];
 
-    const items = await pool.query(
-      `SELECT oi.order_item_id, oi.tour_id, t.title, t.cover_image, oi.quantity, oi.start_date,
-              oi.end_date, oi.room_type, oi.total_price, oi.discount_price
-       FROM public."order_item" oi JOIN public."tour" t ON t.tour_id = oi.tour_id
-       WHERE oi.order_id = $1
-       ORDER BY oi.created_at, oi.order_item_id`,
-      [order_id]
-    );
-    const payments = await pool.query(
-      `SELECT p.created_at, p.result_time, p.payment_status,
-              (p.result_time IS NULL AND p.created_at + make_interval(secs => $2) > now()) AS in_window
-       FROM public."payment" p WHERE p.order_id = $1 ORDER BY p.created_at DESC, p.payment_id`,
-      [order_id, tradeLimitSeconds()]
-    );
+    const items = await orderItems(pool, order_id);
+    const payments = await orderPayments(pool, order_id);
     const money = await computePayable(pool, order_id);
 
     resStatus({
@@ -102,8 +90,8 @@ async function get_order(req, res, next) {
         ...baseFields(row),
         shipping: { address: row.address, phone: row.phone, payment_type: row.payment_type },
         money,
-        items: items.rows,
-        payments: payments.rows.map((p) => ({
+        items,
+        payments: payments.map((p) => ({
           created_at: p.created_at,
           result_time: p.result_time,
           result: paymentResultLabel(p),
