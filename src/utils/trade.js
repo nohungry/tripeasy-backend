@@ -341,7 +341,7 @@ async function reserveDiscount(client, orderId, userId, evaluated) {
   const money = await computePayable(client, orderId);
   await client.query(
     'UPDATE public."orders" SET discount_type = $2, discount_price = $3, updated_at = now() WHERE order_id = $1',
-    [orderId, type, type === 'none' ? null : money.payable]
+    [orderId, type === 'none' ? null : type, type === 'none' ? null : money.payable]
   );
 }
 

@@ -125,7 +125,7 @@ async function get_user_discounts(req, res, next) {
 
     await releaseReservations(client, order_id);
     await client.query(
-      `UPDATE public."orders" SET discount_type = 'none', discount_price = NULL, updated_at = now()
+      `UPDATE public."orders" SET discount_type = NULL, discount_price = NULL, updated_at = now()
        WHERE order_id = $1`,
       [order_id]
     );
