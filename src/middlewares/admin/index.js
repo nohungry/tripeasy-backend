@@ -7,20 +7,15 @@ const { userMessage } = require('../../utils/Validator/joiMessage.js');
 
 // [GET] 42 : 管理者查看註冊用戶資料
 async function getUserinfo(req, res, next) {
-  const { error } = isValidator.userinfoSchema.validate(req.query, {
+  const { error, value } = isValidator.userinfoSchema.validate(req.query, {
     abortEarly: false,
-    stripUnknown: true,
   });
 
   if (error) {
-    const message = error.details[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res: res, status: 400, message: userMessage(error) });
     return;
   }
+  req.query = value;
   next();
 }
 

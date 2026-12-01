@@ -1,23 +1,39 @@
 const resStatus = require('../utils/resStatus');
 const { pool } = require('../config/database');
 const { CONFLICT } = require('http-status-codes');
+const { escapeLike } = require('../utils/sqlText');
 const { TradeError, refundOrder, ORDER_STATUS } = require('../utils/trade');
 
-// [GET] 42 : 管理者查看註冊用戶資料
+// [GET] 42 : 管理者查看註冊用戶資料（含角色、總數，支援關鍵字與角色篩選）
 async function get_userinfo(req, res, next) {
   try {
-    const { lang, page, limit } = req.query;
+    const { page, limit, keyword, role } = req.query;
+    const kw = keyword ? `%${escapeLike(keyword)}%` : null;
 
-    const userRepo = await pool.query(
-      'SELECT user_id, name, email FROM public."user" ORDER BY created_at DESC LIMIT $1 OFFSET $2',
-      [limit, (page - 1) * limit]
+    const { rows } = await pool.query(
+      `WITH filtered AS (
+         SELECT user_id, name, email, role, created_at
+         FROM public."user"
+         WHERE ($1::text IS NULL OR name ILIKE $1 ESCAPE '\\' OR email ILIKE $1 ESCAPE '\\')
+           AND ($2::text IS NULL OR role = $2)
+       )
+       SELECT p.*, t.total
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN LATERAL (
+         SELECT * FROM filtered ORDER BY created_at DESC, user_id LIMIT $3 OFFSET $4
+       ) p ON TRUE
+       ORDER BY p.created_at DESC, p.user_id`,
+      [kw, role || null, limit, (page - 1) * limit]
     );
 
     resStatus({
       res: res,
       status: 200,
       message: '查詢成功',
-      dbdata: userRepo.rows,
+      dbdata: {
+        data: rows.filter((r) => r.user_id !== null).map(({ total, ...row }) => row),
+        total: rows[0].total,
+      },
     });
   } catch (error) {
     // [HTTP 500] 伺服器異常

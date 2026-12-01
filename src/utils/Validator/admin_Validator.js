@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { ROLES } = require('../permissions');
+const { pagingSchema } = require('./paging_Validator');
 
 const supportedLanguages = ['zh-TW', 'en-US'];
 // API 接受五種角色值與小寫 'user'（controller 寫入前正規化成 'User'）
@@ -47,10 +48,16 @@ const pageSchema = Joi.number().integer().min(1).required().messages({
 });
 
 // 42
-const userinfoSchema = Joi.object({
-    lang: langSchema,
-    page: pageSchema,
-    limit: limitSchema,
+const userinfoSchema = pagingSchema.keys({
+  keyword: Joi.string().trim().max(100).allow('').messages({
+    'string.base': '「關鍵字」必須為字串',
+    'string.max': '「關鍵字」最長 100 字',
+  }),
+  role: Joi.string().valid(...ROLES).messages({
+    'any.only': '「角色」不是系統提供的選項',
+    'string.base': '「角色」不是系統提供的選項',
+    'string.empty': '「角色」不是系統提供的選項',
+  }),
 });
 
 // 43
