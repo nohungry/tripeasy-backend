@@ -9,6 +9,7 @@ async function changeRoles(client, operatorId, userIds, role) {
 
   if (userIds.includes(operatorId)) throw new TradeError(400, '不能修改自己的角色');
 
+  // ORDER BY user_id 不可移除：無環論證靠它（見 docs/lock-order.md §12，由 test_target_is_locked_in_same_ordered_pass 釘住）
   const locked = await client.query(
     `SELECT user_id, role FROM public."user"
      WHERE role = 'admin' OR user_id = ANY($1::uuid[])
@@ -16,6 +17,7 @@ async function changeRoles(client, operatorId, userIds, role) {
     [userIds]
   );
   const operator = locked.rows.find((row) => row.user_id === operatorId);
+  // role 比對是不可達的防禦性檢查（操作者在結果中只可能是 admin；目標已被自我檢查擋下）
   if (!operator || operator.role !== 'admin') {
     throw new TradeError(403, '您沒有權限進行此操作');
   }
