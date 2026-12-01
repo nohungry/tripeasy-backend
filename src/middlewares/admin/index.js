@@ -88,7 +88,7 @@ async function patchUserPurview(req, res, next) {
     resStatus({
       res: res,
       status: 404,
-      message: 'user_id 不存在',
+      message: '使用者不存在',
       dbdata: {
         user_ids: fail_ids,
       },

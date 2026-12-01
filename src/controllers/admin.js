@@ -3,6 +3,7 @@ const { pool } = require('../config/database');
 const { CONFLICT } = require('http-status-codes');
 const { escapeLike } = require('../utils/sqlText');
 const { TradeError, refundOrder, ORDER_STATUS } = require('../utils/trade');
+const { changeRoles } = require('../utils/roles');
 
 // [GET] 42 : 管理者查看註冊用戶資料（含角色、總數，支援關鍵字與角色篩選）
 async function get_userinfo(req, res, next) {
@@ -67,33 +68,32 @@ async function get_userDetailinfo(req, res, next) {
   }
 }
 
-// [PATCH] 44 : 管理者修改註冊用戶權限
+// [PATCH] 44 : 管理者修改註冊用戶權限（單一交易；不能改自己、鎖內確認操作者仍是 admin）
 async function patch_userPurview(req, res, next) {
+  const { user_ids, role } = req.body;
+  let client;
   try {
-    const { user_ids } = req.body;
-    // DB 與 authorizeRoles 使用 'admin' / 'User'；API 接受小寫 'user'，寫入前正規化
-    const role = req.body.role === 'user' ? 'User' : req.body.role;
-
-    const updatePromises = user_ids.map((user_id) =>
-      pool.query('UPDATE public."user" SET role = $1 WHERE user_id = $2', [role, user_id])
-    );
-    const results = await Promise.all(updatePromises);
-
-    const userRepo = await pool.query(
-      'SELECT user_id, name, email FROM public."user" WHERE user_id = ANY($1)',
-      [user_ids]
-    );
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const rows = await changeRoles(client, req.user.id, user_ids, role);
+    await client.query('COMMIT');
 
     resStatus({
       res,
       status: 200,
       message: '權限修改成功',
-      dbdata: userRepo.rows,
+      dbdata: rows,
     });
   } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (error instanceof TradeError) {
+      return resStatus({ res, status: error.status, message: error.message });
+    }
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
+  } finally {
+    client?.release();
   }
 }
 
