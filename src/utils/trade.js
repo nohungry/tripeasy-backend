@@ -447,8 +447,28 @@ async function refundOrder(client, orderId) {
   return { returned_point: used, clawed_back: reward };
 }
 
+// 手動取消待付款（-1／0）訂單；會員端傳 userId 限定擁有者，後台傳 null。呼叫端 BEGIN／COMMIT。
+// 回 { expired: true } 時訂單已轉為 4，呼叫端必須 COMMIT 後回 409 `訂單已逾時`（回滾會讓轉換消失）。
+// 鎖順序：orders（lockOrder）→ 例外 A 的 setOrderStatus／releaseReservations／clearOrderDiscount
+async function cancelOrder(client, orderId, userId) {
+  const order = await lockOrder(client, orderId, userId);
+  if (!order) throw new TradeError(404, '查無此訂單項目');
+  if (order.payment_status !== ORDER_STATUS.CREATED && order.payment_status !== ORDER_STATUS.PENDING) {
+    throw new TradeError(409, '只有待付款的訂單可以取消');
+  }
+  if (await expireIfOverdue(client, order)) return { expired: true };
+  if (await paymentInProgress(client, orderId)) {
+    throw new TradeError(409, '付款處理中，請稍後再試');
+  }
+  await setOrderStatus(client, orderId, ORDER_STATUS.CANCELLED);
+  await releaseReservations(client, orderId);
+  await clearOrderDiscount(client, orderId);
+  return { expired: false };
+}
+
 module.exports = {
   refundOrder,
+  cancelOrder,
   ORDER_STATUS,
   tradeLimitSeconds,
   orderTimeoutMinutes,

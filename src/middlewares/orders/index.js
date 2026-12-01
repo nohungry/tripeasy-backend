@@ -22,4 +22,13 @@ async function getOrder(req, res, next) {
   next();
 }
 
-module.exports = { getOrders, getOrder };
+// [POST] 取消我的待付款訂單
+async function postCancel(req, res, next) {
+  const { error } = orders_Validator.orderIDSchema.validate(req.params);
+  if (error) {
+    return resStatus({ res, status: 400, message: userMessage(error) });
+  }
+  next();
+}
+
+module.exports = { getOrders, getOrder, postCancel };

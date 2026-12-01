@@ -82,4 +82,13 @@ router.post(
   controller.post_refundOrder
 );
 
+// [POST] 管理者取消待付款訂單
+router.post(
+  '/orders/:order_id/cancel',
+  auth,
+  requirePermission('order:cancel'),
+  mw.postCancelOrder,
+  controller.post_cancelOrder
+);
+
 module.exports = router;

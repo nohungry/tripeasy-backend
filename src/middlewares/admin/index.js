@@ -438,7 +438,17 @@ async function getAdminOrder(req, res, next) {
   next();
 }
 
+// [POST] 管理者取消待付款訂單
+async function postCancelOrder(req, res, next) {
+  const { error } = orders_Validator.orderIDSchema.validate(req.params);
+  if (error) {
+    return resStatus({ res, status: 400, message: userMessage(error) });
+  }
+  next();
+}
+
 module.exports = {
+  postCancelOrder,
   getAdminOrders,
   getAdminOrder,
   postRefundOrder,

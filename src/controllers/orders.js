@@ -1,6 +1,13 @@
 const resStatus = require('../utils/resStatus');
 const { pool } = require('../config/database');
-const { computePayable, orderTimeoutMinutes, tradeLimitSeconds } = require('../utils/trade');
+const {
+  TradeError,
+  ORDER_STATUS,
+  cancelOrder,
+  computePayable,
+  orderTimeoutMinutes,
+  tradeLimitSeconds,
+} = require('../utils/trade');
 const { paymentResultLabel } = require('../utils/orderStatus');
 const { orderColumns, baseFields, orderItems, orderPayments } = require('../utils/orderRead');
 
@@ -104,4 +111,35 @@ async function get_order(req, res, next) {
   }
 }
 
-module.exports = { get_orders, get_order };
+// [POST] 取消我的待付款訂單（限本人）
+async function post_cancelOrder(req, res, next) {
+  const { order_id } = req.params;
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const result = await cancelOrder(client, order_id, req.user.id);
+    // 逾時分支已把訂單轉為 4，必須 COMMIT 才會保留
+    await client.query('COMMIT');
+    if (result.expired) {
+      return resStatus({ res, status: 409, message: '訂單已逾時' });
+    }
+    resStatus({
+      res,
+      status: 200,
+      message: '訂單已取消',
+      dbdata: { order_id, payment_status: ORDER_STATUS.CANCELLED },
+    });
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (error instanceof TradeError) {
+      return resStatus({ res, status: error.status, message: error.message });
+    }
+    console.error('❌ 取消訂單時錯誤:', error);
+    next(error);
+  } finally {
+    client?.release();
+  }
+}
+
+module.exports = { get_orders, get_order, post_cancelOrder };

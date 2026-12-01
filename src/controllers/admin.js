@@ -5,6 +5,7 @@ const { escapeLike } = require('../utils/sqlText');
 const {
   TradeError,
   refundOrder,
+  cancelOrder,
   ORDER_STATUS,
   computePayable,
   orderTimeoutMinutes,
@@ -354,6 +355,37 @@ async function post_refundOrder(req, res, next) {
   }
 }
 
+// [POST] 管理者取消待付款訂單（userId = null：可取消任何會員的訂單）
+async function post_cancelOrder(req, res, next) {
+  const { order_id } = req.params;
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const result = await cancelOrder(client, order_id, null);
+    // 逾時分支已把訂單轉為 4，必須 COMMIT 才會保留
+    await client.query('COMMIT');
+    if (result.expired) {
+      return resStatus({ res, status: CONFLICT, message: '訂單已逾時' });
+    }
+    resStatus({
+      res,
+      status: 200,
+      message: '訂單已取消',
+      dbdata: { order_id, payment_status: ORDER_STATUS.CANCELLED },
+    });
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (error instanceof TradeError) {
+      return resStatus({ res, status: error.status, message: error.message });
+    }
+    console.error('❌ 取消訂單時錯誤:', error);
+    next(error);
+  } finally {
+    client?.release();
+  }
+}
+
 // [GET] 管理者查看訂單列表（唯讀：不開交易、不呼叫 expireIfOverdue；資料與 total 同一語句）
 async function get_adminOrders(req, res, next) {
   try {
@@ -498,6 +530,7 @@ module.exports = {
   get_adminOrders,
   get_adminOrder,
   post_refundOrder,
+  post_cancelOrder,
   get_userinfo,
   get_userDetailinfo,
   patch_userPurview,
