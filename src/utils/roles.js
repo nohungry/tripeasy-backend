@@ -1,24 +1,28 @@
 // P6a 換角色。呼叫端負責 BEGIN／COMMIT／ROLLBACK（同 utils/trade.js 慣例）。
 const { TradeError } = require('./trade');
 
-// 先鎖住所有 admin 列（ORDER BY user_id，兩個換角色請求以同一順序取鎖），
-// 確認操作者在鎖內仍是 admin，再更新目標。操作者不能改自己，所以結束時至少保留操作者本人，
-// admin 歸零在結構上不可能（沒有 409 分支）。
+// 一趟依 user_id 遞增順序鎖住「所有 admin 列 ∪ 目標列」（FOR NO KEY UPDATE：不與 FK 檢查的 KEY SHARE 互卡），
+// 鎖後明確確認操作者那一列存在且 role = 'admin'，再只 UPDATE 已鎖的列。
+// 操作者不能改自己，所以結束時至少保留操作者本人，admin 歸零在結構上不可能（沒有 409 分支）。
 async function changeRoles(client, operatorId, userIds, role) {
   const nextRole = role === 'user' ? 'User' : role;
 
   if (userIds.includes(operatorId)) throw new TradeError(400, '不能修改自己的角色');
 
-  const admins = await client.query(
-    `SELECT user_id FROM public."user" WHERE role = 'admin' ORDER BY user_id FOR UPDATE`
+  const locked = await client.query(
+    `SELECT user_id, role FROM public."user"
+     WHERE role = 'admin' OR user_id = ANY($1::uuid[])
+     ORDER BY user_id FOR NO KEY UPDATE`,
+    [userIds]
   );
-  if (!admins.rows.some((row) => row.user_id === operatorId)) {
+  const operator = locked.rows.find((row) => row.user_id === operatorId);
+  if (!operator || operator.role !== 'admin') {
     throw new TradeError(403, '您沒有權限進行此操作');
   }
 
   const updated = await client.query(
     `UPDATE public."user" SET role = $1, updated_at = now()
-     WHERE user_id = ANY($2) RETURNING user_id, name, email, role`,
+     WHERE user_id = ANY($2::uuid[]) RETURNING user_id, name, email, role`,
     [nextRole, userIds]
   );
   return updated.rows;

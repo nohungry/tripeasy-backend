@@ -3,7 +3,7 @@ const { ROLES } = require('../permissions');
 const { pagingSchema } = require('./paging_Validator');
 
 const supportedLanguages = ['zh-TW', 'en-US'];
-// 僅 userPurview（PATCH /members/roles）接受五種角色值與小寫 'user'（controller 寫入前正規化成 'User'）；
+// 僅 userPurview（PATCH /members/roles）接受五種角色值與小寫 'user'（utils/roles.js 的 changeRoles 寫入前正規化成 'User'）；
 // 列表篩選 userinfoSchema 只收 ROLES
 const supportedRoles = [...ROLES, 'user'];
 const supportedStatuses = ['','1', '2'];
@@ -67,9 +67,21 @@ const userDetailinfoSchema = Joi.object({
   user_id: UUIDField,
 });
 
-// 44
+// 44：只收標準 8-4-4-4-12（大小寫皆可），轉小寫，讓「不能改自己」的比對不被大小寫、大括號、無連字號繞過
+const purviewUserIdField = Joi.string()
+  .guid({ version: ['uuidv4', 'uuidv5'] })
+  .pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  .lowercase()
+  .required()
+  .messages({
+    'string.guid': '「使用者」必須是標準格式的 UUID',
+    'string.pattern.base': '「使用者」必須是標準格式的 UUID',
+    'any.required': '「使用者」為必填欄位',
+    'string.empty': '「使用者」不可為空',
+  });
+
 const userPurviewSchema = Joi.object({
-  user_ids: Joi.array().items(UUIDField).min(1).required().messages({
+  user_ids: Joi.array().items(purviewUserIdField).min(1).required().messages({
     'array.base': '「使用者」必須為 UUID 陣列',
     'array.min': '「使用者」至少需包含一個 UUID',
     'any.required': '「使用者」為必填欄位',

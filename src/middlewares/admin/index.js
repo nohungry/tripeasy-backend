@@ -56,10 +56,10 @@ async function getUserDetailinfo(req, res, next) {
 
 // [PATCH] 44 : 管理者修改註冊用戶權限
 async function patchUserPurview(req, res, next) {
-  const { user_ids, role } = req.body;
+  const { role } = req.body;
 
   // [400] 欄位未填寫正確
-  const { error } = isValidator.userPurviewSchema.validate({ user_ids, role },
+  const { error, value } = isValidator.userPurviewSchema.validate({ user_ids: req.body.user_ids, role },
     {
       abortEarly: false,
       stripUnknown: true,
@@ -75,6 +75,10 @@ async function patchUserPurview(req, res, next) {
     });
     return;
   }
+
+  // Joi 轉小寫後的值寫回，存在性檢查與 controller 都用正規化後的 user_ids
+  const user_ids = value.user_ids;
+  req.body.user_ids = user_ids;
 
   // [404] 查無此用戶
   const userResult = await pool.query(
