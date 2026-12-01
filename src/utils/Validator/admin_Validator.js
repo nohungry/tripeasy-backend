@@ -3,7 +3,8 @@ const { ROLES } = require('../permissions');
 const { pagingSchema } = require('./paging_Validator');
 
 const supportedLanguages = ['zh-TW', 'en-US'];
-// API 接受五種角色值與小寫 'user'（controller 寫入前正規化成 'User'）
+// 僅 userPurview（PATCH /members/roles）接受五種角色值與小寫 'user'（controller 寫入前正規化成 'User'）；
+// 列表篩選 userinfoSchema 只收 ROLES
 const supportedRoles = [...ROLES, 'user'];
 const supportedStatuses = ['','1', '2'];
 
