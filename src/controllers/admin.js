@@ -280,34 +280,41 @@ async function get_user_couponList(req, res, next) {
   }
 }
 
-// [DELETE] 編號 69 : 管理者刪除優惠卷綁定
+// [DELETE] 編號 69 : 管理者刪除優惠卷綁定（只限未使用、未保留；FOR UPDATE 鎖定該列後再刪，擋住併發的保留）
 async function delete_user_couponAssign(req, res, next) {
   const { user_id } = req.params;
   const { coupon_id } = req.body;
-
+  let client;
   try {
-    const result = await pool.query(
-      `delete from public."user_coupon" where user_id = $1 and coupon_id = $2`,
+    client = await pool.connect();
+    await client.query('BEGIN');
+    // (user_id, coupon_id) 有唯一約束，至多一列
+    const { rows } = await client.query(
+      `SELECT user_coupon_id, status, order_id FROM public."user_coupon"
+       WHERE user_id = $1 AND coupon_id = $2 FOR UPDATE`,
       [user_id, coupon_id]
     );
-
-    if (result.rowCount > 0) {
-      resStatus({
-        res,
-        status: 200,
-        message: '解除綁定成功',
-      });
-    } else {
-      resStatus({
-        res,
-        status: 200,
-        message: '解除綁定失敗',
-      });
+    if (rows.length === 0) {
+      await client.query('ROLLBACK');
+      return resStatus({ res, status: 404, message: '查無此優惠卷綁定' });
     }
+    // 鎖定後才判斷：保留（status = -1）或已使用（status = 1）都不可刪
+    if (rows[0].status !== 0 || rows[0].order_id !== null) {
+      await client.query('ROLLBACK');
+      return resStatus({ res, status: 409, message: '只能解除未使用的優惠券' });
+    }
+    await client.query('DELETE FROM public."user_coupon" WHERE user_coupon_id = $1', [
+      rows[0].user_coupon_id,
+    ]);
+    await client.query('COMMIT');
+    resStatus({ res, status: 200, message: '解除綁定成功' });
   } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
+  } finally {
+    client?.release();
   }
 }
 
