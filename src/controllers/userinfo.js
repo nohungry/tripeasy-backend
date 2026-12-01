@@ -7,6 +7,7 @@ const resStatus = require('../utils/resStatus');
 const { pool } = require('../config/database');
 const { signLoginToken, signResetToken } = require('../utils/authToken');
 const { googleDisplayName } = require('../utils/nameRule');
+const { permissionsOf } = require('../utils/permissions');
 
 // [POST] 編號 01 : 使用者註冊、個人偏好設定
 async function post_user_SignUp(req, res, next) {
@@ -117,6 +118,8 @@ async function post_user_LoginEmail(req, res, next) {
           name: user.name,
           email: user.email,
           avatar_url: user.avatar_url,
+          role: user.role,
+          permissions: permissionsOf(user.role),
         },
         level: {
           level: level.level,
@@ -243,6 +246,8 @@ async function post_user_LoginGoogle(req, res, next) {
           name: user.name,
           email: user.email,
           avatar_url: user.avatar_url,
+          role: user.role,
+          permissions: permissionsOf(user.role),
         },
         level: {
           level: level.level,
@@ -373,6 +378,8 @@ async function get_user_loginStatus(req, res, next) {
           name: user.rows[0].name,
           email: user.rows[0].email,
           avatar_url: user.rows[0].avatar_url,
+          role: user.rows[0].role,
+          permissions: permissionsOf(user.rows[0].role),
         },
         level: {
           level: level.rows[0].level,
