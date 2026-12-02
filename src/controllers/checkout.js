@@ -34,17 +34,22 @@ async function post_user_Order(req, res, next) {
     );
     if (cartRepo.rowCount === 0) throw new TradeError(404, '查無此購物車項目');
 
-    // 取鎖順序：user → tour（KEY SHARE，依 tour_id）→ orders …。
+    // 取鎖順序：user → orders → tour（KEY SHARE，依 tour_id）。tour 是終端鎖：拿到之後這筆交易不再等任何其他列鎖，
+    // 所以持有 tour 的交易不會被「等 orders／cart 的人」串成環。
     // 後面逐筆 INSERT order_item 的 FK 檢查會對每個 tour 取 KEY SHARE 並持有到 COMMIT，順序是 cart_item_id；
     // 多筆上下架／刪除則依 tour_id 取 FOR UPDATE，兩邊順序相反會成環（40P01）。
     // 所以在讀行程狀態與建單之前，先依 tour_id 遞增把全部行程鎖好；鎖到之後再讀 tour_base，看到的是已提交的最新狀態。
+    // 檢查失敗（400／409）時整筆 ROLLBACK，前面取消舊單的動作一併回滾。
+    await cancelPendingOrders(client, id);
+
     const tourIds = await client.query(
       'SELECT DISTINCT tour_id FROM public."cart_item" WHERE cart_id = $1',
       [cart_id]
     );
+    const lockedTourIds = tourIds.rows.map((row) => row.tour_id);
     await client.query(
       'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1) ORDER BY tour_id FOR KEY SHARE',
-      [tourIds.rows.map((row) => row.tour_id)]
+      [lockedTourIds]
     );
 
     const lines = await client.query(
@@ -55,17 +60,15 @@ async function post_user_Order(req, res, next) {
                  OR ci.start_date::date < $2::date) AS stale
        FROM public."cart_item" ci
        JOIN public."tour_base" tb ON tb."旅遊編號" = ci.tour_id
-       WHERE ci.cart_id = $1
+       WHERE ci.cart_id = $1 AND ci.tour_id = ANY($3)
        ORDER BY ci.cart_item_id`,
-      [cart_id, todayInTaipei()]
+      [cart_id, todayInTaipei(), lockedTourIds]
     );
     if (lines.rowCount === 0) throw new TradeError(400, '購物車沒有項目');
     // 購物車項目可能放到下架或過了出發日，建單時重新驗證
     if (lines.rows.some((row) => row.stale)) {
       throw new TradeError(409, '購物車中有已下架或已過出發日的項目，請移除後再結帳');
     }
-
-    await cancelPendingOrders(client, id);
 
     const totalPrice = lines.rows.reduce((sum, row) => sum + row.total_price, 0);
     const orderRepo = await client.query(
