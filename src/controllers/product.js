@@ -3,6 +3,7 @@ const { pool } = require('../config/database');
 const preferenceMap = require('../utils/preferenceMap');
 const { v4: uuidv4 } = require('uuid');
 const { hasPurchased, hasReviewed } = require('../utils/purchase');
+const { escapeLike } = require('../utils/sqlText');
 // === 新增：Firebase 上傳輔助函數 ===
 const { uploadProductImages } = require('../utils/firebaseUpload');
 
@@ -1047,53 +1048,61 @@ async function post_Touradd(req, res, next) {
 // [GET] 47 : 管理者查看刊登的旅遊項目
 async function get_tourSearch(req, res, next) {
   try {
-    const { status, country, region, create_date, keyword, page = 1, limit = 10, lang } = req.query;
-    const conditions =[];
+    const { status, country, region, create_date, keyword, page, limit } = req.query;
+    const conditions = [];
     const values = [];
     let index = 1;
-    if(status) {
+    if (status) {
       conditions.push(`"上下架狀態" = $${index++}`);
       values.push(status);
     }
-    if(country) {
+    if (country) {
       conditions.push(`"所屬國家" = $${index++}`);
       values.push(country);
     }
-    if(region) { 
+    if (region) {
       conditions.push(`"所屬地區" = $${index++}`);
       values.push(region);
     }
-    if(create_date) {
-      conditions.push(`"建立時間" = $${index++}`);  
+    if (create_date) {
+      // 以台北日曆日比對（GC16）；$n::date 為 YYYY-MM-DD
+      conditions.push(`("建立時間" AT TIME ZONE 'Asia/Taipei')::date = $${index++}::date`);
       values.push(create_date);
     }
-    if(keyword) {
-      conditions.push(`("旅遊名稱" ILIKE $${index} OR "旅遊描述" ILIKE $${index})`);
-      values.push(`%${keyword}%`);
+    if (keyword) {
+      conditions.push(`("旅遊名稱" ILIKE $${index} ESCAPE '\\' OR "旅遊描述" ILIKE $${index} ESCAPE '\\')`);
+      values.push(`%${escapeLike(keyword)}%`);
       index++;
     }
 
-    // 分頁設定
-    const offset = (Number(page) - 1) * Number(limit);
-    values.push(limit);
-    values.push(offset);
     const whereSQL = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const select = '旅遊編號, 上下架狀態, 旅遊名稱, 旅遊描述, 所屬國家, 所屬地區, 建立時間, 價錢, "旅遊代表圖 Url"';
+    const limitIdx = index++;
+    const offsetIdx = index++;
+    values.push(limit, (page - 1) * limit);
 
-    const query = `
-      SELECT ${select} FROM public."tour_base"
-      ${whereSQL}
-      ORDER BY "建立時間" DESC
-      LIMIT $${index++}
-      OFFSET $${index}
-    `;
-    const Repo = await pool.query(query, values);
+    // 資料與總數同一個查詢；LATERAL 讓超出最後一頁時仍有 total（共用約定的列表 SQL 形狀）
+    const { rows } = await pool.query(
+      `WITH filtered AS (
+         SELECT ${select} FROM public."tour_base" ${whereSQL}
+       )
+       SELECT p.*, t.total
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN LATERAL (
+         SELECT * FROM filtered ORDER BY "建立時間" DESC, "旅遊編號" LIMIT $${limitIdx} OFFSET $${offsetIdx}
+       ) p ON TRUE
+       ORDER BY p."建立時間" DESC, p."旅遊編號"`,
+      values
+    );
 
     resStatus({
       res: res,
       status: 200,
       message: '查詢成功',
-      dbdata: Repo.rows
+      dbdata: {
+        data: rows.filter((r) => r['旅遊編號'] !== null).map(({ total, ...row }) => row),
+        total: rows[0].total,
+      },
     });
   } catch (error) {
     // [HTTP 500] 伺服器異常
@@ -1148,13 +1157,14 @@ async function get_tourDetail(req, res, next) {
       Repo.food = {
         max_people_per_day: restaurantRepo.rows[0].reservation_limit,
         description: restaurantRepo.rows[0].website_info,
-        link_url: restaurantRepo.rows[0].web_url,
-        open_times: {}
+        link_url: restaurantRepo.rows[0].website_url,
+        open_times: {},
+        menu: []
       }
 
       const restaurant_id = restaurantRepo.rows[0].restaurant_id;
       const businessRepo = await pool.query(
-        'SELECT * FROM public."restaurant_business" WHERE "restaurant_id" = $1',  
+        'SELECT * FROM public."restaurant_business" WHERE "restaurant_id" = $1 ORDER BY week, business_hours',
         [restaurant_id]
       );
       businessRepo.rows.forEach(row => {
@@ -1167,6 +1177,13 @@ async function get_tourDetail(req, res, next) {
 
         Repo.food.open_times[day].push(time);
       });
+
+      const menuRepo = await pool.query(
+        `SELECT restaurant_menu_id, name, price, description FROM public."restaurant_menu"
+         WHERE "restaurant_id" = $1 ORDER BY created_at, restaurant_menu_id`,
+        [restaurant_id]
+      );
+      Repo.food.menu = menuRepo.rows;
     }
 
 //hotel
@@ -1189,9 +1206,9 @@ async function get_tourDetail(req, res, next) {
       };
 
       const hotel_id = hotelRepo.rows[0].hotel_id;
-      const hotelroomSQL = 'title, capacity, room_count, image, image_desc';
+      const hotelroomSQL = 'hotel_room_id, title, capacity, room_count, image, image_desc';
       const hotelroomRepo = await pool.query(
-      `SELECT ${hotelroomSQL} FROM public."hotel_room" WHERE "hotel_id" = $1`,  
+      `SELECT ${hotelroomSQL} FROM public."hotel_room" WHERE "hotel_id" = $1 ORDER BY created_at, hotel_room_id`,
       [hotel_id]);
       Repo.hotel.rooms = hotelroomRepo.rows;
     }
@@ -1347,25 +1364,44 @@ async function patch_tourInfo(req, res, next){
 
 // [PATCH] 50 : 管理者上架刊登旅遊項目
 async function patch_tourStatus(req, res, next){
+  let client;
   try{
     const { tour_ids, tour_status } = req.body;
+    const ids = [...new Set(tour_ids)];
 
-    const updatePromises = tour_ids.map((tour_id) => pool.query(
-        'UPDATE public."tour" SET status = $1 WHERE tour_id = $2',
-        [tour_status, tour_id]
-      )
+    client = await pool.connect();
+    await client.query('BEGIN');
+    // 只改 status／updated_at，不改鍵：FOR NO KEY UPDATE 不與子表 FK 檢查的 FOR KEY SHARE 互卡，
+    // 與刪除路徑的 FOR UPDATE 仍互斥；兩者都 ORDER BY tour_id（docs/lock-order.md §15）
+    const locked = await client.query(
+      'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1) ORDER BY tour_id FOR NO KEY UPDATE',
+      [ids]
     );
-    await Promise.all(updatePromises);
+    if (locked.rowCount < ids.length) {
+      // middleware 檢查之後、鎖定之前有行程被刪除
+      await client.query('ROLLBACK');
+      return resStatus({ res, status: 404, message: '查無此項目' });
+    }
+    await client.query(
+      'UPDATE public."tour" SET status = $2, updated_at = now() WHERE tour_id = ANY($1)',
+      [ids, tour_status]
+    );
+    await client.query('COMMIT');
 
     resStatus({
       res: res,
       status: 200,
-      message: '上架成功',
+      message: tour_status === '1' ? '上架成功' : '下架成功',
     });
   } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* 連線已斷，交由 release 處理 */ }
+    }
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
+  } finally {
+    if (client) client.release();
   }
 }
 

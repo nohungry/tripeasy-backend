@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { strictDate } = require('../dateRules');
+const { pagingSchema } = require('./paging_Validator');
 
 // ============ 用於「查詢」功能的常數與驗證模型 (必須保留) ============
 const supportedLanguages = ['zh-TW', 'en-US'];
@@ -504,11 +505,23 @@ const createProductSchemaWithoutImageUrls = Joi.object({
 });
 
 //47
-const getTourSearch = Joi.object({
-  status: Joi.string().valid(...supportedStatuses) .optional().messages({
-    'any.only': 'status 為 1 或 2',
-  })
-});
+// 後台商品列表：篩選皆選填；status 空字串代表不篩選；分頁預設 limit 10（維持舊行為）、上限 50
+const STATUS_MESSAGE = '「上下架狀態」不是系統提供的選項';
+const getTourSearch = pagingSchema
+  .fork('limit', (schema) => schema.default(10))
+  .keys({
+    status: Joi.string().valid(...supportedStatuses).optional().messages({
+      'any.only': STATUS_MESSAGE,
+      'string.base': STATUS_MESSAGE,
+    }),
+    country: Joi.string().allow('').optional().messages({ 'string.base': '「國家」必須是文字' }),
+    region: Joi.string().allow('').optional().messages({ 'string.base': '「地區」必須是文字' }),
+    create_date: strictDate('建立日期').optional(),
+    keyword: Joi.string().trim().max(100).allow('').optional().messages({
+      'string.base': '「關鍵字」必須是文字',
+      'string.max': '「關鍵字」最長 100 字',
+    }),
+  });
 
 //48
 const getAdmin_tourDetail = Joi.object({

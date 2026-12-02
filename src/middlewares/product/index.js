@@ -294,19 +294,14 @@ async function post_Product(req, res, next) {
 /**/
 // [GET] 47 : 管理者查看刊登的旅遊項目
 async function get_tourSearch(req, res, next) {
-  // [400] 欄位未填寫正確
-  const { error: Status } = product_Validator.getTourSearch.validate(req.query, {
+  const { error, value } = product_Validator.getTourSearch.validate(req.query, {
     abortEarly: false,
     stripUnknown: true
   });
-  if (Status) {
-    resStatus({
-      res: res,
-      status: 400,
-      message: '欄位未填寫正確',
-    });
-    return;
+  if (error) {
+    return resStatus({ res, status: 400, message: userMessage(error) });
   }
+  req.query = value;
   next();
 }
 
