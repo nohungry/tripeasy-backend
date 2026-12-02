@@ -176,6 +176,13 @@ const UUIDField = Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).required(
 
 // ============ 用於「新增」功能的巢狀驗證模型 ============
 
+// 字串長度上限：依 V1__tripeasy_sql.sql 的欄位長度（新增與編輯共用同一份）
+//   tour：country／region VARCHAR(100)（:79-80）、google_map_url／calendar_url VARCHAR(255)（:82-83）
+//   tour_detail.feature_desc1~3 VARCHAR(255)（:112-116）、restaurant.website_url VARCHAR(255)（:131）
+//   restaurant_menu.name VARCHAR(255)（:157）、hotel_room.title／image_desc VARCHAR(255)（:190、:194）
+const MAX_LEN_100 = 100;
+const MAX_LEN_255 = 255;
+
 // 原始的 tourDetailSchema (包含圖片 URL 驗證) - 給未來其他 API 使用
 const tourDetailSchemaWithUrls = Joi.object({
   feature_img1: Joi.string().uri().required().messages({ 
@@ -183,27 +190,30 @@ const tourDetailSchemaWithUrls = Joi.object({
     'any.required': '請提供「feature_img1」', 
     'string.empty': '「feature_img1」不可為空' 
   }),
-  feature_desc1: Joi.string().required().messages({ 
+  feature_desc1: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「feature_desc1」', 
-    'string.empty': '「feature_desc1」不可為空' 
+    'string.empty': '「feature_desc1」不可為空', 
+    'string.max': '「特色說明一」超過長度上限' 
   }),
   feature_img2: Joi.string().uri().required().messages({ 
     'string.uri': '「feature_img2」連結格式不正確', 
     'any.required': '請提供「feature_img2」', 
     'string.empty': '「feature_img2」不可為空' 
   }),
-  feature_desc2: Joi.string().required().messages({ 
+  feature_desc2: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「feature_desc2」', 
-    'string.empty': '「feature_desc2」不可為空' 
+    'string.empty': '「feature_desc2」不可為空', 
+    'string.max': '「特色說明二」超過長度上限' 
   }),
   feature_img3: Joi.string().uri().required().messages({ 
     'string.uri': '「feature_img3」連結格式不正確', 
     'any.required': '請提供「feature_img3」', 
     'string.empty': '「feature_img3」不可為空' 
   }),
-  feature_desc3: Joi.string().required().messages({ 
+  feature_desc3: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「feature_desc3」', 
-    'string.empty': '「feature_desc3」不可為空' 
+    'string.empty': '「feature_desc3」不可為空', 
+    'string.max': '「特色說明三」超過長度上限' 
   }),
   itinerary: Joi.string().required().messages({ 
     'any.required': '請提供「itinerary」', 
@@ -213,17 +223,20 @@ const tourDetailSchemaWithUrls = Joi.object({
 
 // Firebase 上傳用的 tourDetailSchema (不含圖片 URL 驗證) - 給 No.46 使用
 const tourDetailSchema = Joi.object({
-  feature_desc1: Joi.string().required().messages({ 
+  feature_desc1: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「feature_desc1」', 
-    'string.empty': '「feature_desc1」不可為空' 
+    'string.empty': '「feature_desc1」不可為空', 
+    'string.max': '「特色說明一」超過長度上限' 
   }),
-  feature_desc2: Joi.string().required().messages({ 
+  feature_desc2: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「feature_desc2」', 
-    'string.empty': '「feature_desc2」不可為空' 
+    'string.empty': '「feature_desc2」不可為空', 
+    'string.max': '「特色說明二」超過長度上限' 
   }),
-  feature_desc3: Joi.string().required().messages({ 
+  feature_desc3: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「feature_desc3」', 
-    'string.empty': '「feature_desc3」不可為空' 
+    'string.empty': '「feature_desc3」不可為空', 
+    'string.max': '「特色說明三」超過長度上限' 
   }),
   itinerary: Joi.string().required().messages({ 
     'any.required': '請提供「itinerary」', 
@@ -253,9 +266,10 @@ const restaurantBusinessSchema = Joi.object({
 }).messages({ 'object.unknown': '不支援的欄位', 'object.base': '營業時間資料格式不正確' });
 
 const restaurantMenuSchema = Joi.object({
-  name: Joi.string().required().messages({ 
+  name: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「name」', 
-    'string.empty': '「name」不可為空' 
+    'string.empty': '「name」不可為空', 
+    'string.max': '「菜名」超過長度上限' 
   }),
   price: Joi.number().min(0).required().messages({ 
     'number.base': '「price」必須是數字', 
@@ -276,10 +290,11 @@ const restaurantSchema = Joi.object({
     'any.required': '請提供「website_info」', 
     'string.empty': '「website_info」不可為空' 
   }),
-  website_url: Joi.string().uri().required().messages({ 
+  website_url: Joi.string().uri().required().max(MAX_LEN_255).messages({ 
     'string.uri': '「website_url」連結格式不正確', 
     'any.required': '請提供「website_url」', 
-    'string.empty': '「website_url」不可為空' 
+    'string.empty': '「website_url」不可為空', 
+    'string.max': '「餐廳網址」超過長度上限' 
   }),
   business_hours_list: Joi.array().items(restaurantBusinessSchema).optional().min(0).messages({ 
     'array.base': '「business_hours_list」必須是陣列格式' 
@@ -290,9 +305,10 @@ const restaurantSchema = Joi.object({
 });
 
 const hotelRoomSchema = Joi.object({
-  title: Joi.string().required().messages({ 
+  title: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「title」', 
-    'string.empty': '「title」不可為空' 
+    'string.empty': '「title」不可為空', 
+    'string.max': '「房型名稱」超過長度上限' 
   }),
   capacity: Joi.number().integer().min(1).required().messages({ 
     'number.base': '「capacity」必須是數字', 
@@ -311,9 +327,10 @@ const hotelRoomSchema = Joi.object({
     'any.required': '請提供「image」', 
     'string.empty': '「image」不可為空' 
   }),
-  image_desc: Joi.string().required().messages({ 
+  image_desc: Joi.string().required().max(MAX_LEN_255).messages({ 
     'any.required': '請提供「image_desc」', 
-    'string.empty': '「image_desc」不可為空' 
+    'string.empty': '「image_desc」不可為空', 
+    'string.max': '「房型圖片說明」超過長度上限' 
   }),
 });
 
@@ -337,8 +354,9 @@ const commonProductFields = {
     'string.max': '「product_name」最多 255 個字元', 
     'any.required': '請提供「product_name」' 
   }),
-  product_price: Joi.number().required().min(0).messages({ 
+  product_price: Joi.number().integer().required().min(0).messages({ 
     'number.base': '「product_price」必須是數字', 
+    'number.integer': '「價格」必須是整數', 
     'number.min': '「product_price」不可為負數', 
     'any.required': '請提供「product_price」' 
   }),
@@ -373,26 +391,30 @@ const commonProductFields = {
     'number.min': '「product_days」必須大於 0', 
     'any.required': '請提供「product_days」' 
   }),
-  product_country: Joi.string().required().messages({ 
+  product_country: Joi.string().required().max(MAX_LEN_100).messages({ 
     'string.empty': '「product_country」不可為空', 
+    'string.max': '「國家」超過長度上限', 
     'any.required': '請提供「product_country」' 
   }),
-  product_region: Joi.string().required().messages({ 
+  product_region: Joi.string().required().max(MAX_LEN_100).messages({ 
     'string.empty': '「product_region」不可為空', 
+    'string.max': '「地區」超過長度上限', 
     'any.required': '請提供「product_region」' 
   }),
   product_address: Joi.string().required().messages({ 
     'string.empty': '「product_address」不可為空', 
     'any.required': '請提供「product_address」' 
   }),
-  product_google_map_url: Joi.string().required().uri().messages({ 
+  product_google_map_url: Joi.string().required().uri().max(MAX_LEN_255).messages({ 
     'string.empty': '「product_google_map_url」不可為空', 
     'string.uri': '「product_google_map_url」連結格式不正確', 
+    'string.max': '「地圖連結」超過長度上限', 
     'any.required': '請提供「product_google_map_url」' 
   }),
-  product_calendar_url: Joi.string().required().uri().messages({ 
+  product_calendar_url: Joi.string().required().uri().max(MAX_LEN_255).messages({ 
     'string.empty': '「product_calendar_url」不可為空', 
     'string.uri': '「product_calendar_url」連結格式不正確', 
+    'string.max': '「行事曆連結」超過長度上限', 
     'any.required': '請提供「product_calendar_url」' 
   }),
   product_preference1: Joi.number().integer().required().messages({ 
@@ -553,8 +575,16 @@ const updateCommonFields = Object.fromEntries(
     .filter(([key]) => key !== 'product_status')
     .map(([key, field]) => [key, labelled(field, UPDATE_LABELS[key])])
 );
-// seed 的 food／hotel／spot 行程 days 為 0（POST 要求 >= 1）；編輯要能原封不動存回，所以編輯允許 0
-updateCommonFields.product_days = labelled(Joi.number().integer().required().min(0), UPDATE_LABELS.product_days);
+// seed 的 food／hotel／spot 行程 days 為 0（POST 要求 >= 1）；編輯要能原封不動存回，所以這三類編輯允許 0
+// travel 仍要至少 1 天；POST 維持所有類別至少 1（編輯與新增的天數規則不對稱，spec §13 第 15 點）
+updateCommonFields.product_days = labelled(
+  Joi.number().integer().required().when('product_item', {
+    is: 'travel',
+    then: Joi.number().min(1),
+    otherwise: Joi.number().min(0),
+  }),
+  UPDATE_LABELS.product_days
+);
 const updateImageFields = Object.fromEntries(
   [
     'product_cover_image', 'product_img1', 'product_img2', 'product_img3', 'product_img4', 'product_img5', 'product_img6',
@@ -566,16 +596,16 @@ const updateImageDescFields = Object.fromEntries(
 
 const updateDetailSchema = Joi.object({
   feature_img1: labelled(Joi.string().uri().required(), '特色圖片一'),
-  feature_desc1: labelled(Joi.string().required(), '特色說明一'),
+  feature_desc1: labelled(Joi.string().required().max(MAX_LEN_255), '特色說明一'),
   feature_img2: labelled(Joi.string().uri().required(), '特色圖片二'),
-  feature_desc2: labelled(Joi.string().required(), '特色說明二'),
+  feature_desc2: labelled(Joi.string().required().max(MAX_LEN_255), '特色說明二'),
   feature_img3: labelled(Joi.string().uri().required(), '特色圖片三'),
-  feature_desc3: labelled(Joi.string().required(), '特色說明三'),
+  feature_desc3: labelled(Joi.string().required().max(MAX_LEN_255), '特色說明三'),
   itinerary: labelled(Joi.string().required(), '行程簡介'),
 }).messages(NO_UNKNOWN);
 
 const updateMenuItemSchema = Joi.object({
-  name: labelled(Joi.string().required(), '菜名'),
+  name: labelled(Joi.string().required().max(MAX_LEN_255), '菜名'),
   price: labelled(Joi.number().min(0).required(), '菜價'),
   description: labelled(Joi.string().optional().allow('', null), '菜單說明'),
 }).messages(NO_UNKNOWN);
@@ -584,18 +614,18 @@ const updateMenuItemSchema = Joi.object({
 const updateRestaurantSchema = Joi.object({
   reservation_limit: labelled(Joi.number().integer().min(0).required(), '每日預約上限'),
   website_info: labelled(Joi.string().required(), '餐廳介紹'),
-  website_url: labelled(Joi.string().uri().required(), '餐廳網址'),
+  website_url: labelled(Joi.string().uri().required().max(MAX_LEN_255), '餐廳網址'),
   business_hours_list: labelled(Joi.array().items(restaurantBusinessSchema).required(), '營業時間清單'),
   menu_items: labelled(Joi.array().items(updateMenuItemSchema).required(), '菜單'),
 }).messages(NO_UNKNOWN);
 
 const updateRoomSchema = Joi.object({
   hotel_room_id: labelled(Joi.string().guid().optional(), '房型編號'),
-  title: labelled(Joi.string().required(), '房型名稱'),
+  title: labelled(Joi.string().required().max(MAX_LEN_255), '房型名稱'),
   capacity: labelled(Joi.number().integer().min(1).required(), '可住人數'),
   room_count: labelled(Joi.number().integer().min(0).required(), '房間數'),
   image: labelled(Joi.string().uri().required(), '房型圖片'),
-  image_desc: labelled(Joi.string().required(), '房型圖片說明'),
+  image_desc: labelled(Joi.string().required().max(MAX_LEN_255), '房型圖片說明'),
 }).messages(NO_UNKNOWN);
 
 const updateHotelSchema = Joi.object({

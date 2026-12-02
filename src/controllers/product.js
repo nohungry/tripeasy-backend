@@ -1238,7 +1238,7 @@ const SUB_OBJECTS = ['product_detail', 'product_restaurant', 'product_hotel'];
 async function patch_tourInfo(req, res, next) {
   const { tour_id } = req.params;
   const body = req.body;
-  const client = await pool.connect();
+  let client;
   let began = false;
   const finish = async (status, message) => {
     await client.query('ROLLBACK');
@@ -1246,6 +1246,7 @@ async function patch_tourInfo(req, res, next) {
     resStatus({ res, status, message });
   };
   try {
+    client = await pool.connect();
     await client.query('BEGIN');
     began = true;
 
@@ -1338,7 +1339,16 @@ async function patch_tourInfo(req, res, next) {
       }
       const hotel_id = updated.rows[0].hotel_id;
       // 房型：帶 hotel_room_id 的依編號更新（不可改名，cart_item／order_item 以文字對應 title 計算空房），
-      // 不帶的新增；不刪除房型
+      // 不帶的新增；不刪除房型。新增的房型不可與同飯店既有房型同名，同一次請求內也不可彼此同名
+      // （hotel_booking 依 title 合併計算空房，同名會讓兩個房型的訂房數混在一起）。
+      // 這個檢查只讀不鎖：已持有該 tour 的 FOR UPDATE，對這間飯店的 hotel_room 做 INSERT 的只有編輯，
+      // 且都先取同一把 tour 鎖，所以檢查到插入之間沒有別的寫入者；新增商品建立的是新飯店，刪除只會減少房型
+      // （docs/lock-order.md §15 例外 3）
+      const takenTitles = new Set();
+      if ((sub.rooms || []).some((room) => !room.hotel_room_id)) {
+        const existingTitles = await client.query('SELECT title FROM public."hotel_room" WHERE hotel_id = $1', [hotel_id]);
+        existingTitles.rows.forEach((row) => takenTitles.add(row.title));
+      }
       for (const room of sub.rooms || []) {
         if (room.hotel_room_id) {
           const existing = await client.query(
@@ -1357,6 +1367,10 @@ async function patch_tourInfo(req, res, next) {
             [room.hotel_room_id, hotel_id, room.capacity, room.room_count, room.image, room.image_desc]
           );
         } else {
+          if (takenTitles.has(room.title)) {
+            return await finish(400, '房型名稱不可重複');
+          }
+          takenTitles.add(room.title);
           await client.query(
             `INSERT INTO public."hotel_room" (hotel_id, title, capacity, room_count, image, image_desc, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())`,
@@ -1381,7 +1395,7 @@ async function patch_tourInfo(req, res, next) {
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
