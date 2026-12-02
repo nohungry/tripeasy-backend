@@ -1371,10 +1371,10 @@ async function patch_tourStatus(req, res, next){
 
     client = await pool.connect();
     await client.query('BEGIN');
-    // 只改 status／updated_at，不改鍵：FOR NO KEY UPDATE 不與子表 FK 檢查的 FOR KEY SHARE 互卡，
-    // 與刪除路徑的 FOR UPDATE 仍互斥；兩者都 ORDER BY tour_id（docs/lock-order.md §15）
+    // FOR UPDATE（依原計畫）：與子表 FK 檢查的 FOR KEY SHARE 互斥、只會排隊；
+    // 與刪除、編輯路徑都 ORDER BY tour_id 取鎖（docs/lock-order.md §15）
     const locked = await client.query(
-      'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1) ORDER BY tour_id FOR NO KEY UPDATE',
+      'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1) ORDER BY tour_id FOR UPDATE',
       [ids]
     );
     if (locked.rowCount < ids.length) {
