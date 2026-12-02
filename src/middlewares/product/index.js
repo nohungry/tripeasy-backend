@@ -325,111 +325,24 @@ async function get_admin_tourDetail(req, res, next) {
 }
 
 // [PATCH] 49 : 管理者修改旅遊項目細項內容
+// 只驗證格式；行程是否存在、大小分類與子資料是否相符、房型是否屬於該飯店都在 controller 的交易內以 FOR UPDATE 確認
 async function patch_admin_tourDetail(req, res, next) {
-  const { tour_product, travel, food, hotel } = req.body;
-  const { tour_id } = req.params;
-  if( tour_product ){
-  // [404] 查無此項目
-    const idRepo = await pool.query(
-    'SELECT tour_id FROM public."tour" WHERE tour_id = $1',
-    [tour_id]);
-    if(idRepo.rowCount <= 0 ){
-      resStatus({
-          res: res,
-          status: 400,
-          message: '查無此項目',
-        });
-      return;
-    }
-
-    if( travel ){
-    // [404] 查無此項目
-      const idRepo = await pool.query(
-      'SELECT tour_id FROM public."tour_detail" WHERE tour_id = $1',
-      [tour_id]);
-      if(idRepo.rowCount <= 0 ){
-        resStatus({
-            res: res,
-            status: 400,
-            message: '查無此項目',
-          });
-        return;
-      }
-
-    // [400] 欄位未填寫正確
-      const { error: travelError } = product_Validator.travelSchema.validate(travel, {
-        abortEarly: false,
-        stripUnknown: true
-      });
-      if (travelError) {
-        resStatus({
-          res: res,
-          status: 400,
-          message: '欄位未填寫正確',
-        });
-        return;
-      } 
-    }
-
-    if( food ){
-    // [404] 查無此項目
-      const idRepo = await pool.query(
-      'SELECT tour_id FROM public."restaurant" WHERE tour_id = $1',
-      [tour_id]);
-      if(idRepo.rowCount <= 0 ){
-        resStatus({
-            res: res,
-            status: 400,
-            message: '查無此項目',
-          });
-        return;
-      }
-
-    // [400] 欄位未填寫正確
-      const { error: foodError } = product_Validator.foodSchema.validate(food, {
-        abortEarly: false,
-        stripUnknown: true
-      });
-      if (foodError) {
-        resStatus({
-          res: res,
-          status: 400,
-          message: '欄位未填寫正確',
-        });
-        return;
-      }     
-    }
-
-    if( hotel ){
-    // [404] 查無此項目
-      const idRepo = await pool.query(
-      'SELECT tour_id FROM public."hotel" WHERE tour_id = $1',
-      [tour_id]);
-      if(idRepo.rowCount <= 0 ){
-        resStatus({
-            res: res,
-            status: 400,
-            message: '查無此項目',
-          });
-        return;
-      }
-
-    // [400] 欄位未填寫正確
-      const { error: hotelError } = product_Validator.hotelSchemas.validate(hotel, {
-        abortEarly: false,
-        stripUnknown: true
-      });
-      if (hotelError) {
-        resStatus({
-          res: res,
-          status: 400,
-          message: '欄位未填寫正確',
-        });
-        return;
-      }      
-    }
+  const { error: idError } = product_Validator.getAdmin_tourDetail.validate({ tour_id: req.params.tour_id });
+  if (idError) {
+    return resStatus({ res, status: 400, message: userMessage(idError) });
   }
-  
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length === 0) {
+    return resStatus({ res, status: 400, message: '欄位未填寫正確' });
+  }
+
+  // 不 stripUnknown：product_status 等不收的欄位要明確 400
+  const { error, value } = product_Validator.updateProductSchema.validate(body, { abortEarly: true });
+  if (error) {
+    return resStatus({ res, status: 400, message: userMessage(error) });
+  }
+  req.body = value;
   next();
 }
 

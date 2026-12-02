@@ -231,16 +231,26 @@ const tourDetailSchema = Joi.object({
   }),
 });
 
+// 營業時間（新增與編輯共用）：week 為完整英文名；business_hours 為一段或多段補零的 HH:MM~HH:MM，多段以「, 」串接，
+// 00:00 可當結束時間（跨午夜）。補零之後同一天內的文字排序等於時間順序（GET 詳情依 week, business_hours 排序）。
+const WEEK_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const HOUR_SLOT = '(?:[01]\\d|2[0-3]):[0-5]\\d~(?:[01]\\d|2[0-3]):[0-5]\\d';
+const BUSINESS_HOURS_PATTERN = new RegExp(`^${HOUR_SLOT}(?:, ${HOUR_SLOT})*$`);
+const BUSINESS_HOURS_MESSAGE = '「營業時間」格式需為補零的 HH:MM~HH:MM，多段請以逗號加空白串接，例如 11:00~14:00, 17:00~21:00';
 const restaurantBusinessSchema = Joi.object({
-  week: Joi.string().required().messages({ 
-    'any.required': '請提供「week」', 
-    'string.empty': '「week」不可為空' 
+  week: Joi.string().required().valid(...WEEK_NAMES).messages({
+    'any.required': '請提供「星期」',
+    'string.empty': '「星期」不可為空',
+    'string.base': '「星期」必須是文字',
+    'any.only': '「星期」必須是 Monday 到 Sunday 的英文全名',
   }),
-  business_hours: Joi.string().required().messages({ 
-    'any.required': '請提供「business_hours」', 
-    'string.empty': '「business_hours」不可為空' 
+  business_hours: Joi.string().required().pattern(BUSINESS_HOURS_PATTERN).messages({
+    'any.required': '請提供「營業時間」',
+    'string.empty': BUSINESS_HOURS_MESSAGE,
+    'string.base': '「營業時間」必須是文字',
+    'string.pattern.base': BUSINESS_HOURS_MESSAGE,
   }),
-});
+}).messages({ 'object.unknown': '不支援的欄位', 'object.base': '營業時間資料格式不正確' });
 
 const restaurantMenuSchema = Joi.object({
   name: Joi.string().required().messages({ 
@@ -504,6 +514,109 @@ const createProductSchemaWithoutImageUrls = Joi.object({
   product_hotel: hotelSchema.optional(),
 });
 
+// ============ 用於「編輯」功能的驗證模型（No.49） ============
+// 欄位名同新增（扁平 product_* 加 product_detail／product_restaurant／product_hotel），圖片為網址，不收 product_status
+// （出現就 400；上下架只走 PATCH /status）。所有訊息以中文欄位名稱表達，不含參數名（GC11）。
+const UPDATE_LABELS = {
+  product_name: '商品名稱', product_price: '價格', product_description: '商品描述', product_type: '大分類',
+  product_item: '小分類', product_slogan: '標語', product_days: '天數', product_country: '國家',
+  product_region: '地區', product_address: '地址', product_google_map_url: '地圖連結',
+  product_calendar_url: '行事曆連結', product_preference1: '偏好一', product_preference2: '偏好二',
+  product_preference3: '偏好三', product_notice: '注意事項', product_start_date: '開始日期',
+  product_end_date: '結束日期', product_cover_image: '封面圖片',
+  product_img1: '圖片一', product_img2: '圖片二', product_img3: '圖片三',
+  product_img4: '圖片四', product_img5: '圖片五', product_img6: '圖片六',
+  product_img1_desc: '圖片一說明', product_img2_desc: '圖片二說明', product_img3_desc: '圖片三說明',
+  product_img4_desc: '圖片四說明', product_img5_desc: '圖片五說明', product_img6_desc: '圖片六說明',
+};
+const labelMessages = (label) => ({
+  'any.required': `請提供「${label}」`,
+  'any.only': `「${label}」不是系統提供的選項`,
+  'string.base': `「${label}」必須是文字`,
+  'string.empty': `「${label}」不可為空`,
+  'string.max': `「${label}」超過長度上限`,
+  'string.uri': `「${label}」連結格式不正確`,
+  'string.guid': `「${label}」格式不正確`,
+  'number.base': `「${label}」必須是數字`,
+  'number.integer': `「${label}」必須是整數`,
+  'number.min': `「${label}」不可小於允許的最小值`,
+  'date.base': `「${label}」日期格式不正確`,
+  'date.format': `「${label}」日期格式不正確`,
+  'date.greater': `「${label}」必須晚於開始日期`,
+  'array.base': `「${label}」必須是清單`,
+});
+const labelled = (field, label) => field.messages(labelMessages(label));
+const NO_UNKNOWN = { 'object.unknown': '不支援的欄位', 'object.base': '資料格式不正確' };
+
+const updateCommonFields = Object.fromEntries(
+  Object.entries(commonProductFields)
+    .filter(([key]) => key !== 'product_status')
+    .map(([key, field]) => [key, labelled(field, UPDATE_LABELS[key])])
+);
+// seed 的 food／hotel／spot 行程 days 為 0（POST 要求 >= 1）；編輯要能原封不動存回，所以編輯允許 0
+updateCommonFields.product_days = labelled(Joi.number().integer().required().min(0), UPDATE_LABELS.product_days);
+const updateImageFields = Object.fromEntries(
+  [
+    'product_cover_image', 'product_img1', 'product_img2', 'product_img3', 'product_img4', 'product_img5', 'product_img6',
+  ].map((key) => [key, labelled(Joi.string().required().uri(), UPDATE_LABELS[key])])
+);
+const updateImageDescFields = Object.fromEntries(
+  Object.entries(imageDescFields).map(([key, field]) => [key, labelled(field, UPDATE_LABELS[key])])
+);
+
+const updateDetailSchema = Joi.object({
+  feature_img1: labelled(Joi.string().uri().required(), '特色圖片一'),
+  feature_desc1: labelled(Joi.string().required(), '特色說明一'),
+  feature_img2: labelled(Joi.string().uri().required(), '特色圖片二'),
+  feature_desc2: labelled(Joi.string().required(), '特色說明二'),
+  feature_img3: labelled(Joi.string().uri().required(), '特色圖片三'),
+  feature_desc3: labelled(Joi.string().required(), '特色說明三'),
+  itinerary: labelled(Joi.string().required(), '行程簡介'),
+}).messages(NO_UNKNOWN);
+
+const updateMenuItemSchema = Joi.object({
+  name: labelled(Joi.string().required(), '菜名'),
+  price: labelled(Joi.number().min(0).required(), '菜價'),
+  description: labelled(Joi.string().optional().allow('', null), '菜單說明'),
+}).messages(NO_UNKNOWN);
+
+// 營業時間與菜單是「整份取代」，所以兩個清單在編輯時必填（沒帶不代表保留，避免誤清空）
+const updateRestaurantSchema = Joi.object({
+  reservation_limit: labelled(Joi.number().integer().min(0).required(), '每日預約上限'),
+  website_info: labelled(Joi.string().required(), '餐廳介紹'),
+  website_url: labelled(Joi.string().uri().required(), '餐廳網址'),
+  business_hours_list: labelled(Joi.array().items(restaurantBusinessSchema).required(), '營業時間清單'),
+  menu_items: labelled(Joi.array().items(updateMenuItemSchema).required(), '菜單'),
+}).messages(NO_UNKNOWN);
+
+const updateRoomSchema = Joi.object({
+  hotel_room_id: labelled(Joi.string().guid().optional(), '房型編號'),
+  title: labelled(Joi.string().required(), '房型名稱'),
+  capacity: labelled(Joi.number().integer().min(1).required(), '可住人數'),
+  room_count: labelled(Joi.number().integer().min(0).required(), '房間數'),
+  image: labelled(Joi.string().uri().required(), '房型圖片'),
+  image_desc: labelled(Joi.string().required(), '房型圖片說明'),
+}).messages(NO_UNKNOWN);
+
+const updateHotelSchema = Joi.object({
+  facility_desc: labelled(Joi.string().optional().allow('', null), '設施說明'),
+  food_desc: labelled(Joi.string().optional().allow('', null), '餐飲說明'),
+  room_desc: labelled(Joi.string().optional().allow('', null), '客房說明'),
+  leisure_desc: labelled(Joi.string().optional().allow('', null), '休閒說明'),
+  traffic_desc: labelled(Joi.string().optional().allow('', null), '交通說明'),
+  other_desc: labelled(Joi.string().optional().allow('', null), '其他說明'),
+  rooms: labelled(Joi.array().items(updateRoomSchema).optional(), '房型清單'),
+}).messages(NO_UNKNOWN);
+
+const updateProductSchema = Joi.object({
+  ...updateCommonFields,
+  ...updateImageFields,
+  ...updateImageDescFields,
+  product_detail: updateDetailSchema.optional(),
+  product_restaurant: updateRestaurantSchema.optional(),
+  product_hotel: updateHotelSchema.optional(),
+}).messages(NO_UNKNOWN);
+
 //47
 // 後台商品列表：篩選皆選填；status 空字串代表不篩選；分頁預設 limit 10（維持舊行為）、上限 50
 const STATUS_MESSAGE = '「上下架狀態」不是系統提供的選項';
@@ -528,125 +641,6 @@ const getAdmin_tourDetail = Joi.object({
   tour_id: UUIDField  
 });
 
-//49
-//travelSchema
-const travelSchema = Joi.object({
-  features: Joi.array().items(
-    Joi.object({
-      img_url: Joi.string().required().messages({
-        'string.base': '圖片連結必須是字串',
-        'string.uri': '圖片連結必須是有效的網址', //.url
-        'any.required': '圖片連結為必填欄位',
-      }),
-      description: Joi.string().required().messages({
-        'string.base': '圖片描述必須是字串',
-        'any.required': '圖片描述為必填欄位',
-        'string.empty': '圖片描述不得為空',
-      }),
-    })
-  ).min(1).required().messages({
-    'array.base': 'features 必須為陣列',
-    'array.min': '至少需要一筆 feature 資料',
-    'any.required': 'features 為必填欄位',
-  }),
-  itinerary: Joi.string().required().messages({
-    'string.base': '行程簡介必須是字串',
-    'any.required': '行程簡介為必填欄位',
-    'string.empty': '行程簡介不得為空',
-  }),
-});
-
-//food
-//定義時間格式
-const dayScheduleSchema = Joi.alternatives().try(
-  Joi.array().items(
-    Joi.string().pattern(/^\d{2}:\d{2}~\d{2}:\d{2}$/).messages({
-      'string.pattern.base': '時間格式需為 HH:MM~HH:MM，例如 11:30~14:30',
-    })
-  ),
-  Joi.array().length(1).items(Joi.string().valid('close')).messages({
-    'any.only': '關閉時間格式必須為 "close"',
-  })
-);
-
-// 定義星期開放時間格式
-const openTimesSchema = Joi.object({
-  Sun: dayScheduleSchema.required(),
-  Mon: dayScheduleSchema.required(),
-  Tue: dayScheduleSchema.required(),
-  Wed: dayScheduleSchema.required(),
-  Thu: dayScheduleSchema.required(),
-  Fri: dayScheduleSchema.required(),
-  Sat: dayScheduleSchema.required(),
-}).required();
-
-const foodSchema = Joi.object({
-  max_people_per_day: Joi.number().integer().min(0).required().messages({
-    'number.base': '每日最多預約人數必須為數字',
-    'number.min': '每日最多預約人數不能為負數',
-    'any.required': 'max_people_per_day 為必填欄位',
-  }),
-  description: Joi.string().required().messages({
-    'string.base': '描述必須為字串',
-    'any.required': '描述為必填欄位',
-    'string.empty': '描述不得為空',
-  }),
-  link_url: Joi.string().uri().required().messages({
-    'string.base': '連結必須為字串',
-    'string.uri': '連結必須是有效的網址',
-    'any.required': '連結為必填欄位',
-  }),
-  open_times: openTimesSchema
-});
-
-//hotel
-// 房型結構驗證
-const roomSchema = Joi.object({
-  name: Joi.string().required().messages({
-    'string.base': '房型名稱必須為字串',
-    'any.required': '房型名稱為必填欄位',
-    'string.empty': '房型名稱不得為空',
-  }),
-  quantity: Joi.number().integer().min(1).required().messages({
-    'number.base': '數量必須為數字',
-    'number.min': '房型數量至少為 1 間',
-    'any.required': '數量為必填欄位',
-  }),
-  capacity: Joi.number().integer().min(1).required().messages({
-    'number.base': '可容納人數必須為數字',
-    'number.min': '可容納人數至少為 1 人',
-    'any.required': '可容納人數為必填欄位',
-  }),
-  image_url: Joi.string().uri().required().messages({
-    'string.uri': '圖片網址格式錯誤',
-    'any.required': '圖片為必填欄位',
-  }),
-  description: Joi.string().required().messages({
-    'string.base': '描述必須為字串',
-    'any.required': '描述為必填欄位',
-    'string.empty': '描述不得為空',
-  }),
-});
-
-// 服務項目結構驗證
-const servicesSchema = Joi.object({
-  basic: Joi.array().items(Joi.string()).required(),
-  dining: Joi.array().items(Joi.string()).required(),
-  room: Joi.array().items(Joi.string()).required(),
-  leisure: Joi.array().items(Joi.string()).required(),
-  transport: Joi.array().items(Joi.string()).required(),
-  others: Joi.array().items(Joi.string()).required(),
-}).required();
-
-const hotelSchemas = Joi.object({
-  rooms: Joi.array().items(roomSchema).min(1).required().messages({
-    'array.base': '房型資料需為陣列',
-    'array.min': '至少需要一筆房型資料',
-    'any.required': 'rooms 為必填欄位',
-  }),
-  services: servicesSchema
-});
-
 //50
 const patchTourProduct = Joi.object({
   tour_ids: Joi.array().items(UUIDField).min(1).required().messages({
@@ -654,10 +648,12 @@ const patchTourProduct = Joi.object({
     'array.min': 'tour_ids 至少需包含一個 UUID',
     'any.required': 'tour_ids 為必填欄位',
   }),
-  tour_status: Joi.string().valid(...supportedStatuses).required().messages({
-    'any.required': 'tour_status 為必填欄位',
-    'any.only': 'tour_status 僅支援 1 或 2',
-    'string.empty': 'tour_status 不可為空',
+  // 列表篩選的 supportedStatuses 含空字串（代表不篩選）；上下架不可以，否則空字串通過驗證後寫入 SMALLINT 會 500
+  tour_status: Joi.string().valid('1', '2').required().messages({
+    'any.required': '「上下架狀態」為必填欄位',
+    'any.only': '「上下架狀態」僅支援 1 或 2',
+    'string.base': '「上下架狀態」僅支援 1 或 2',
+    'string.empty': '「上下架狀態」僅支援 1 或 2',
   }),
 });
 
@@ -731,9 +727,7 @@ module.exports = {
   getTourSearch,
   getAdmin_tourDetail,
   patchTourProduct,
-  travelSchema,
-  foodSchema,
-  hotelSchemas,
+  updateProductSchema,                    // 編輯用（No.49）：欄位同新增，圖片為網址，不收 product_status
   delete_tourProduct,
   // 新增用
   createProductSchema,                    // 原始版本（當需要直接傳遞 URL 時使用）

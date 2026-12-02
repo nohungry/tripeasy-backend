@@ -1226,139 +1226,162 @@ async function get_tourDetail(req, res, next) {
   }
 }
 
-// [PATCH] 49 : 管理者修改旅遊項目細項內容
-async function patch_tourInfo(req, res, next){
-  try{
-    const { tour_product, travel, food, hotel } = req.body;
-    const { tour_id } = req.params;
-    let updateStatus = 0;
+// [PATCH] 49 : 管理者修改旅遊項目細項內容（單一交易，欄位名同 POST /add；上下架只走 PATCH /status）
+const SUB_OBJECT_OF_ITEM = {
+  travel: 'product_detail',
+  spot: 'product_detail',
+  food: 'product_restaurant',
+  hotel: 'product_hotel',
+};
+const SUB_OBJECTS = ['product_detail', 'product_restaurant', 'product_hotel'];
 
-    const setValuesSQL = `
-      type = $2, item = $3, status = $4, title = $5, 
-      slogan = $6, tour_start_date = $7, tour_end_date = $8, 
-      days = $9, price = $10, country = $11, region = $12,
-      address = $13, google_map_url = $14, calendar_url = $15,
-      preference1 = $16, preference2 = $17, preference3 = $18,
-      notice = $19, description = $20, cover_image = $21,
-      img1 = $22, img1_desc = $23, img2 = $24, img2_desc = $25,
-      img3 = $26, img3_desc = $27, img4 = $28, img4_desc = $29,
-      img5 = $30, img5_desc = $31, img6 = $32, img6_desc = $33
-    `;
-    const setValues = [
-      tour_product.type, tour_product.item, '2', tour_product.title,
-      tour_product.subtitle, tour_product.start_date || null, tour_product.end_date || null,
-      tour_product.duration || null, tour_product.price, tour_product.location.country,
-      tour_product.location.region, tour_product.address, tour_product.map_url,
-      tour_product.calendar_url, tour_product.tags[0] || null, tour_product.tags[1] || null,
-      tour_product.tags[2] || null, tour_product.important_notice || null, tour_product.description,
-      tour_product.cover_img_url,
-      tour_product.scenic_images[0]?.img_url || null, tour_product.scenic_images[0]?.description || null,
-      tour_product.scenic_images[1]?.img_url || null, tour_product.scenic_images[1]?.description || null,
-      tour_product.scenic_images[2]?.img_url || null, tour_product.scenic_images[2]?.description || null,
-      tour_product.scenic_images[3]?.img_url || null, tour_product.scenic_images[3]?.description || null,
-      tour_product.scenic_images[4]?.img_url || null, tour_product.scenic_images[4]?.description || null,
-      tour_product.scenic_images[5]?.img_url || null, tour_product.scenic_images[5]?.description || null
-    ];
-    const updatePromises = await pool.query(
-      `UPDATE public."tour" SET ${setValuesSQL} WHERE tour_id = $1
-      RETURNING tour_id`,
-      [tour_id, ...setValues]
+async function patch_tourInfo(req, res, next) {
+  const { tour_id } = req.params;
+  const body = req.body;
+  const client = await pool.connect();
+  let began = false;
+  const finish = async (status, message) => {
+    await client.query('ROLLBACK');
+    began = false;
+    resStatus({ res, status, message });
+  };
+  try {
+    await client.query('BEGIN');
+    began = true;
+
+    // 取鎖順序：tour 最先（見 docs/lock-order.md §15），之後才碰子表與 hotel_room
+    const current = await client.query('SELECT type, item FROM public."tour" WHERE tour_id = $1 FOR UPDATE', [tour_id]);
+    if (current.rowCount === 0) {
+      return await finish(404, '查無此項目');
+    }
+    const { type, item } = current.rows[0];
+    if (body.product_type !== type || body.product_item !== item) {
+      return await finish(400, '「大分類」與「小分類」不可修改');
+    }
+    const allowedSub = SUB_OBJECT_OF_ITEM[item];
+    if (SUB_OBJECTS.some((key) => body[key] !== undefined && key !== allowedSub)) {
+      return await finish(400, '「小分類」與填寫的內容不符');
+    }
+
+    // 不動 status（上下架只走 PATCH /status）
+    await client.query(
+      `UPDATE public."tour" SET
+         title = $2, slogan = $3, tour_start_date = $4, tour_end_date = $5, days = $6, price = $7,
+         country = $8, region = $9, address = $10, google_map_url = $11, calendar_url = $12,
+         preference1 = $13, preference2 = $14, preference3 = $15, notice = $16, description = $17,
+         cover_image = $18, img1 = $19, img1_desc = $20, img2 = $21, img2_desc = $22, img3 = $23, img3_desc = $24,
+         img4 = $25, img4_desc = $26, img5 = $27, img5_desc = $28, img6 = $29, img6_desc = $30
+       WHERE tour_id = $1`,
+      [
+        tour_id, body.product_name, body.product_slogan, body.product_start_date || null, body.product_end_date || null,
+        body.product_days, body.product_price, body.product_country, body.product_region, body.product_address,
+        body.product_google_map_url, body.product_calendar_url, body.product_preference1, body.product_preference2,
+        body.product_preference3, body.product_notice || null, body.product_description, body.product_cover_image,
+        body.product_img1, body.product_img1_desc, body.product_img2, body.product_img2_desc,
+        body.product_img3, body.product_img3_desc, body.product_img4, body.product_img4_desc,
+        body.product_img5, body.product_img5_desc, body.product_img6, body.product_img6_desc,
+      ]
     );
-    if(updatePromises.rowCount > 0) {
-      updateStatus = 1;
-    }
 
-    if(tour_product && travel){
-      const travelSQL = `feature_img1 = $2, feature_desc1 = $3,
-        feature_img2 = $4, feature_desc2 = $5, feature_img3 = $6, 
-        feature_desc3 = $7, itinerary = $8`;
-      const travelValues = [
-        travel.features[0].img_url, travel.features[0].description,
-        travel.features[1].img_url, travel.features[1].description,
-        travel.features[2].img_url, travel.features[2].description,
-        travel.itinerary || null
-      ];
-      const updatePromises = await pool.query(
-        `UPDATE public."tour_detail" SET ${travelSQL} WHERE tour_id = $1
-        RETURNING tour_id`,
-        [tour_id, ...travelValues]
+    const sub = body[allowedSub];
+    if (sub !== undefined && (item === 'travel' || item === 'spot')) {
+      const updated = await client.query(
+        `UPDATE public."tour_detail" SET feature_img1 = $2, feature_desc1 = $3, feature_img2 = $4, feature_desc2 = $5,
+           feature_img3 = $6, feature_desc3 = $7, itinerary = $8 WHERE tour_id = $1 RETURNING tour_id`,
+        [tour_id, sub.feature_img1, sub.feature_desc1, sub.feature_img2, sub.feature_desc2,
+          sub.feature_img3, sub.feature_desc3, sub.itinerary]
       );
-      if(updatePromises.rowCount > 0) {
-        updateStatus = 1;
+      if (updated.rowCount === 0) {
+        return await finish(404, '查無此項目');
       }
     }
 
-    if(tour_product && food){
-      const foodSQL = `reservation_limit = $2, website_info = $3, website_url = $4`;
-      const foodValues = [
-        food.max_people_per_day, food.description, food.link_url
-      ];
-      const updatePromises = await pool.query(
-        `UPDATE public."restaurant" SET ${foodSQL} WHERE tour_id = $1
-        RETURNING restaurant_id`,
-        [tour_id, ...foodValues]
+    if (sub !== undefined && item === 'food') {
+      const updated = await client.query(
+        `UPDATE public."restaurant" SET reservation_limit = $2, website_info = $3, website_url = $4
+         WHERE tour_id = $1 RETURNING restaurant_id`,
+        [tour_id, sub.reservation_limit, sub.website_info, sub.website_url]
       );
-      if(updatePromises.rowCount === 0) {
-        updateStatus = 0;
+      if (updated.rowCount === 0) {
+        return await finish(404, '查無此項目');
       }
-
-      const restaurant_id = updatePromises.rows[0].restaurant_id;
-      const businessSQL = `week = $2, business_hours = $3`;
-      const times = Object.entries(food.open_times).flatMap(([day, times]) =>
-        times.map(time => ({ day, time }))
-      );
-      const businessRepo = times.map( (time) => { pool.query(
-          `UPDATE public."restaurant_business" SET ${businessSQL} WHERE restaurant_id = $1
-          AND week = $2`,
-          [restaurant_id, time.day, time.time]
-      )})
-    }
-
-    if(tour_product && hotel){
-      const servicesSQL = `
-        facility_desc = $2, food_desc = $3, room_desc = $4,
-        leisure_desc = $5, traffic_desc = $6, other_desc = $7`;
-      const servicesValues = [
-        (hotel.services.basic || []).join(', '),
-        (hotel.services.dining || []).join(', '),
-        (hotel.services.room || []).join(', '),
-        (hotel.services.leisure || []).join(', '),
-        (hotel.services.transport || []).join(', '),
-        (hotel.services.others || []).join(', ')
-      ];
-      const updatePromises = await pool.query(
-        `UPDATE public."hotel" SET ${servicesSQL} WHERE tour_id = $1
-        RETURNING hotel_id`,
-        [tour_id, ...servicesValues]
-      );
-      if(updatePromises.rowCount === 0) {
-        updateStatus = 0;
+      const restaurant_id = updated.rows[0].restaurant_id;
+      // 營業時間與菜單：整份取代。依送入順序逐筆 INSERT，created_at 用 clock_timestamp()
+      // （now() 在同一交易內恆等，GET 詳情的 created_at 排序會失去順序）
+      await client.query('DELETE FROM public."restaurant_business" WHERE restaurant_id = $1', [restaurant_id]);
+      for (const slot of sub.business_hours_list) {
+        await client.query(
+          `INSERT INTO public."restaurant_business" (restaurant_id, week, business_hours, created_at)
+           VALUES ($1, $2, $3, clock_timestamp())`,
+          [restaurant_id, slot.week, slot.business_hours]
+        );
       }
-
-      const hotel_id = updatePromises.rows[0].hotel_id;
-      const roomSQL = `title = $2, capacity = $3, room_count = $4, image = $5, image_desc = $6`;
-      const roomUpdateRepo = hotel.rooms.map( (room) => { pool.query(
-      `UPDATE public."hotel_room" SET ${roomSQL} WHERE
-      hotel_id = $1`,
-      [hotel_id, room.name, room.quantity, room.capacity, room.image_url, room.description]
-      )});
-      await Promise.all(roomUpdateRepo);
-      if(roomUpdateRepo.rowCount > 0) {
-        updateStatus = 1;
+      await client.query('DELETE FROM public."restaurant_menu" WHERE restaurant_id = $1', [restaurant_id]);
+      for (const menu of sub.menu_items) {
+        await client.query(
+          `INSERT INTO public."restaurant_menu" (restaurant_id, name, price, description, created_at)
+           VALUES ($1, $2, $3, $4, clock_timestamp())`,
+          [restaurant_id, menu.name, menu.price, menu.description || null]
+        );
       }
     }
 
-    if(updateStatus === 1) {
-      resStatus({
-        res: res,
-        status: 200,
-        message: '上架成功',
-      });
+    if (sub !== undefined && item === 'hotel') {
+      const updated = await client.query(
+        `UPDATE public."hotel" SET facility_desc = $2, food_desc = $3, room_desc = $4,
+           leisure_desc = $5, traffic_desc = $6, other_desc = $7 WHERE tour_id = $1 RETURNING hotel_id`,
+        [tour_id, sub.facility_desc || null, sub.food_desc || null, sub.room_desc || null,
+          sub.leisure_desc || null, sub.traffic_desc || null, sub.other_desc || null]
+      );
+      if (updated.rowCount === 0) {
+        return await finish(404, '查無此項目');
+      }
+      const hotel_id = updated.rows[0].hotel_id;
+      // 房型：帶 hotel_room_id 的依編號更新（不可改名，cart_item／order_item 以文字對應 title 計算空房），
+      // 不帶的新增；不刪除房型
+      for (const room of sub.rooms || []) {
+        if (room.hotel_room_id) {
+          const existing = await client.query(
+            'SELECT title FROM public."hotel_room" WHERE hotel_room_id = $1 AND hotel_id = $2 FOR UPDATE',
+            [room.hotel_room_id, hotel_id]
+          );
+          if (existing.rowCount === 0) {
+            return await finish(404, '查無此房型');
+          }
+          if (existing.rows[0].title !== room.title) {
+            return await finish(400, '既有房型的名稱不可修改');
+          }
+          await client.query(
+            `UPDATE public."hotel_room" SET capacity = $3, room_count = $4, image = $5, image_desc = $6
+             WHERE hotel_room_id = $1 AND hotel_id = $2`,
+            [room.hotel_room_id, hotel_id, room.capacity, room.room_count, room.image, room.image_desc]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO public."hotel_room" (hotel_id, title, capacity, room_count, image, image_desc, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())`,
+            [hotel_id, room.title, room.capacity, room.room_count, room.image, room.image_desc]
+          );
+        }
+      }
     }
+
+    await client.query('COMMIT');
+    began = false;
+    resStatus({ res, status: 200, message: '更新成功' });
   } catch (error) {
+    if (began) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('❌ ROLLBACK 失敗:', rollbackError);
+      }
+    }
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
+  } finally {
+    client.release();
   }
 }
 
