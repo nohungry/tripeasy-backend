@@ -179,7 +179,9 @@ const UUIDField = Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).required(
 // 字串長度上限：依 V1__tripeasy_sql.sql 的欄位長度（新增與編輯共用同一份）
 //   tour：country／region VARCHAR(100)（:79-80）、google_map_url／calendar_url VARCHAR(255)（:82-83）
 //   tour_detail.feature_desc1~3 VARCHAR(255)（:112-116）、restaurant.website_url VARCHAR(255)（:131）
-//   restaurant_menu.name VARCHAR(255)（:157）、hotel_room.title／image_desc VARCHAR(255)（:190、:194）
+//   restaurant_menu.name VARCHAR(255)（:157）、hotel_room.image_desc VARCHAR(255)（:194）
+//   hotel_room.title 是 VARCHAR(255)（:190），但 cart_item／order_item.room_type 是 VARCHAR(100)（:260、:298），
+//   房型名稱超過 100 字加入購物車會 500，所以房型名稱上限用 100
 const MAX_LEN_100 = 100;
 const MAX_LEN_255 = 255;
 // 整數上限：INTEGER 2147483647、SMALLINT 32767（tour.price／days、restaurant.reservation_limit、hotel_room.capacity／room_count；
@@ -310,7 +312,7 @@ const restaurantSchema = Joi.object({
 });
 
 const hotelRoomSchema = Joi.object({
-  title: Joi.string().required().max(MAX_LEN_255).messages({ 
+  title: Joi.string().required().max(MAX_LEN_100).messages({ 
     'any.required': '請提供「title」', 
     'string.empty': '「title」不可為空', 
     'string.max': '「房型名稱」超過長度上限' 
@@ -426,19 +428,22 @@ const commonProductFields = {
     'string.max': '「行事曆連結」超過長度上限', 
     'any.required': '請提供「product_calendar_url」' 
   }),
-  product_preference1: Joi.number().integer().required().max(MAX_SMALLINT).messages({ 
+  product_preference1: Joi.number().integer().required().min(1).max(MAX_SMALLINT).messages({ 
+    'number.min': '「偏好一」不可小於允許的最小值', 
     'number.max': '「偏好一」超過上限', 
     'number.base': '「product_preference1」必須是數字', 
     'number.integer': '「product_preference1」必須是整數', 
     'any.required': '請提供「product_preference1」' 
   }),
-  product_preference2: Joi.number().integer().required().max(MAX_SMALLINT).messages({ 
+  product_preference2: Joi.number().integer().required().min(1).max(MAX_SMALLINT).messages({ 
+    'number.min': '「偏好二」不可小於允許的最小值', 
     'number.max': '「偏好二」超過上限', 
     'number.base': '「product_preference2」必須是數字', 
     'number.integer': '「product_preference2」必須是整數', 
     'any.required': '請提供「product_preference2」' 
   }),
-  product_preference3: Joi.number().integer().required().max(MAX_SMALLINT).messages({ 
+  product_preference3: Joi.number().integer().required().min(1).max(MAX_SMALLINT).messages({ 
+    'number.min': '「偏好三」不可小於允許的最小值', 
     'number.max': '「偏好三」超過上限', 
     'number.base': '「product_preference3」必須是數字', 
     'number.integer': '「product_preference3」必須是整數', 
@@ -634,7 +639,7 @@ const updateRestaurantSchema = Joi.object({
 
 const updateRoomSchema = Joi.object({
   hotel_room_id: labelled(Joi.string().guid().optional(), '房型編號'),
-  title: labelled(Joi.string().required().max(MAX_LEN_255), '房型名稱'),
+  title: labelled(Joi.string().required().max(MAX_LEN_100), '房型名稱'),
   capacity: labelled(Joi.number().integer().min(1).max(MAX_INT).required(), '可住人數'),
   room_count: labelled(Joi.number().integer().min(0).max(MAX_INT).required(), '房間數'),
   image: labelled(Joi.string().uri().required(), '房型圖片'),
