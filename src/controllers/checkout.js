@@ -34,8 +34,8 @@ async function post_user_Order(req, res, next) {
     );
     if (cartRepo.rowCount === 0) throw new TradeError(404, '查無此購物車項目');
 
-    // 取鎖順序：user → orders → tour（KEY SHARE，依 tour_id）。tour 是終端鎖：拿到之後這筆交易不再等任何其他列鎖，
-    // 所以持有 tour 的交易不會被「等 orders／cart 的人」串成環。
+    // 取鎖順序：user → orders → tour（KEY SHARE，依 tour_id）。取得 tour 之後還可能等什麼，見 lock-order §15 清單第 2 列；
+    // 預鎖放在 cancelPendingOrders 之後，等 orders 的時候還沒有持有 tour（tests/test_checkout_tour_lock.py）。
     // 後面逐筆 INSERT order_item 的 FK 檢查會對每個 tour 取 KEY SHARE 並持有到 COMMIT，順序是 cart_item_id；
     // 多筆上下架／刪除則依 tour_id 取 FOR UPDATE，兩邊順序相反會成環（40P01）。
     // 所以在讀行程狀態與建單之前，先依 tour_id 遞增把全部行程鎖好；鎖到之後再讀 tour_base，看到的是已提交的最新狀態。

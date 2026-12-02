@@ -74,6 +74,10 @@ async function post_cartItem(req, res, next) {
     }
   } catch (error) {
     if (client) await client.query('ROLLBACK');
+    // 刪除商品先鎖住 tour 並提交後，cart_item INSERT 的外鍵檢查才醒來：行程已不存在，回 404 而不是 500
+    if (error.code === '23503' && error.constraint === 'cart_item_tour_id_fkey') {
+      return resStatus({ res, status: 404, message: '查無此旅遊項目' });
+    }
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);

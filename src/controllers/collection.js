@@ -101,6 +101,10 @@ const collectionController = {
       }
       throw new Error('收藏寫入反覆衝突後仍查無該筆');
     } catch (error) {
+      // 刪除商品先鎖住 tour 並提交後，favorite INSERT 的外鍵檢查才醒來：行程已不存在，回 404 而不是 500
+      if (error.code === '23503' && error.constraint === 'favorite_tour_id_fkey') {
+        return resStatus({ res: res, status: 404, message: '查無此旅遊項目' });
+      }
       console.error('❌ 伺服器內部錯誤:', error);
       next(error);
     }

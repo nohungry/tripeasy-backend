@@ -392,12 +392,11 @@ async function delete_tourProduct(req, res, next) {
       abortEarly: false,
       stripUnknown: true
     });
-    console.log(error)
     if (error) {
       resStatus({
         res: res,
         status: 400,
-        message: '欄位未填寫正確',
+        message: userMessage(error),
       });
       return;
     }

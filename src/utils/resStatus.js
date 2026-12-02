@@ -21,10 +21,16 @@ module.exports = function resStatus({ res, status, dbdata = [], message = '' }) 
         data.data = dbdata;
       }
       break;
+    case 409:
+      data.status = 'failed';
+      data.message = message;
+      if (dbdata.length !== 0) {
+        data.data = dbdata;
+      }
+      break;
     case 400:
     case 401:
     case 403:
-    case 409:
       data.status = 'failed';
       data.message = message;
       break;

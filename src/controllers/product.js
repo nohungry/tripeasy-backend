@@ -1442,79 +1442,77 @@ async function patch_tourStatus(req, res, next){
   }
 }
 
+// 引用 tour 就擋下刪除的表（依此順序列出 reasons）；其餘子表與 favorite、notification 在同一個交易內一起刪
+const DELETE_BLOCKING_TABLES = ['order_item', 'cart_item', 'review', 'hidden_play'];
+const DELETE_BLOCKED_MESSAGE = '行程已被訂單、購物車、評論或秘境分享引用，請改用下架';
+
 // [DELETE] 51 : 管理者刪除旅遊項目
+// 單一交易：依 tour_id 鎖住全部 tour → 檢查引用 → 刪子資料與 tour。整批全部刪掉或全部不動（docs/lock-order.md §15）
 async function delete_tourProduct(req, res, next) {
   let client;
   try {
     const { tour_ids } = req.body;
+    const ids = [...new Set(tour_ids)];
 
     client = await pool.connect();
-    for (const tour_id of tour_ids) {
-
-      const tourDetail_id = await client.query(
-        'SELECT tour_detail_id FROM public."tour_detail" WHERE tour_id = $1',
-        [tour_id]
-      );
-      if(tourDetail_id.rowCount > 0){
-        await client.query(
-          'DELETE FROM public."tour_detail" WHERE tour_id = $1',
-          [tour_id]
-        );
-        await client.query(
-          'DELETE FROM public."tour" WHERE "tour_id" = $1',
-          [tour_id]
-        );
-      }
-
-      const restaurant_id = await client.query(
-        'SELECT restaurant_id FROM public."restaurant" WHERE tour_id = $1',
-        [tour_id]
-      );
-      if(restaurant_id.rowCount > 0){
-        await client.query(
-          'DELETE FROM public."restaurant_business" WHERE restaurant_id = $1',
-          [restaurant_id.rows[0]?.restaurant_id]
-        );
-        await client.query(
-          'DELETE FROM public."restaurant_menu" WHERE restaurant_id = $1',
-          [restaurant_id.rows[0]?.restaurant_id]
-        );
-        await client.query(
-          'DELETE FROM public."restaurant" WHERE tour_id = $1',
-          [tour_id]
-        );
-        await client.query(
-          'DELETE FROM public."tour" WHERE "tour_id" = $1',
-          [tour_id]
-        );
-      }
-      
-      const hotel_id = await client.query(
-        'SELECT hotel_id FROM public."hotel" WHERE tour_id = $1',
-        [tour_id]
-      );
-      if(hotel_id.rowCount > 0){
-        await client.query(
-          'DELETE FROM public."hotel_room" WHERE hotel_id = $1',
-          [hotel_id.rows[0]?.hotel_id]
-        );
-        await client.query(
-          'DELETE FROM public."hotel" WHERE tour_id = $1',
-          [tour_id]
-        );
-        await client.query(
-          'DELETE FROM public."tour" WHERE "tour_id" = $1',
-          [tour_id]
-        );
-      }
+    await client.query('BEGIN');
+    const locked = await client.query(
+      'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1) ORDER BY tour_id FOR UPDATE',
+      [ids]
+    );
+    if (locked.rowCount < ids.length) {
+      // middleware 檢查之後、鎖定之前有行程被刪除
+      await client.query('ROLLBACK');
+      return resStatus({ res, status: 404, message: '查無此項目' });
     }
-    
+
+    // 已鎖住 tour：之後新的 cart_item 等子表 INSERT 會在 FK 檢查上排隊，這裡查到的引用就是最終結果
+    const reasons = new Map(locked.rows.map((row) => [row.tour_id, []]));
+    for (const table of DELETE_BLOCKING_TABLES) {
+      const hit = await client.query(
+        `SELECT DISTINCT tour_id FROM public."${table}" WHERE tour_id = ANY($1)`,
+        [ids]
+      );
+      for (const row of hit.rows) reasons.get(row.tour_id).push(table);
+    }
+    const blocked = [...reasons].filter(([, list]) => list.length > 0).map(([tour_id, list]) => ({ tour_id, reasons: list }));
+    if (blocked.length > 0) {
+      await client.query('ROLLBACK');
+      return resStatus({ res, status: 409, message: DELETE_BLOCKED_MESSAGE, dbdata: { blocked } });
+    }
+
+    const byTour = 'tour_id = ANY($1)';
+    const restaurants = 'SELECT restaurant_id FROM public."restaurant" WHERE tour_id = ANY($1)';
+    const hotels = 'SELECT hotel_id FROM public."hotel" WHERE tour_id = ANY($1)';
+    const statements = [
+      `DELETE FROM public."favorite" WHERE ${byTour}`,
+      `DELETE FROM public."notification" WHERE ${byTour}`,
+      `DELETE FROM public."tour_detail" WHERE ${byTour}`,
+      `DELETE FROM public."restaurant_business" WHERE restaurant_id IN (${restaurants})`,
+      `DELETE FROM public."restaurant_menu" WHERE restaurant_id IN (${restaurants})`,
+      `DELETE FROM public."restaurant" WHERE ${byTour}`,
+      `DELETE FROM public."hotel_room" WHERE hotel_id IN (${hotels})`,
+      `DELETE FROM public."hotel" WHERE ${byTour}`,
+      `DELETE FROM public."tour" WHERE ${byTour}`,
+    ];
+    for (const statement of statements) {
+      await client.query(statement, [ids]);
+    }
+    await client.query('COMMIT');
+
     resStatus({
       res: res,
       status: 200,
       message: '刪除成功',
     });
   } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* 連線已斷，交由 release 處理 */ }
+    }
+    // 防禦：鎖住 tour 之後不該再撞外鍵；萬一撞到，視為被引用
+    if (error.code === '23503') {
+      return resStatus({ res, status: 409, message: DELETE_BLOCKED_MESSAGE });
+    }
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
