@@ -1511,6 +1511,7 @@ async function delete_tourProduct(req, res, next) {
     }
     // 防禦：鎖住 tour 之後不該再撞外鍵；萬一撞到，視為被引用
     if (error.code === '23503') {
+      console.error('刪除商品撞到外鍵（防禦分支）:', error.constraint);
       return resStatus({ res, status: 409, message: DELETE_BLOCKED_MESSAGE });
     }
     // [HTTP 500] 伺服器異常
