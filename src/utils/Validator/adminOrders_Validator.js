@@ -1,5 +1,5 @@
 const Joi = require('joi');
-const { pagingSchema } = require('./paging_Validator');
+const { pagingSchema, NO_CONTROL_CHARS } = require('./paging_Validator');
 const { strictDate } = require('../dateRules');
 
 const STATUS_MESSAGE = '「訂單狀態」不是系統提供的選項';
@@ -23,9 +23,10 @@ const paymentStatusField = Joi.string()
 const adminOrderListSchema = pagingSchema
   .keys({
     payment_status: paymentStatusField,
-    keyword: Joi.string().trim().max(100).allow('').messages({
+    keyword: Joi.string().trim().max(100).allow('').pattern(NO_CONTROL_CHARS).messages({
       'string.base': '「關鍵字」必須為字串',
       'string.max': '「關鍵字」最長 100 字',
+      'string.pattern.base': '「關鍵字」含有不允許的字元',
     }),
     date_from: strictDate('建立日期起').optional(),
     date_to: strictDate('建立日期迄').optional(),

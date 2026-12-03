@@ -1,6 +1,6 @@
 const Joi = require('joi');
 const { ROLES } = require('../permissions');
-const { pagingSchema } = require('./paging_Validator');
+const { pagingSchema, NO_CONTROL_CHARS } = require('./paging_Validator');
 
 const supportedLanguages = ['zh-TW', 'en-US'];
 // 僅 userPurview（PATCH /members/roles）接受五種角色值與小寫 'user'（utils/roles.js 的 changeRoles 寫入前正規化成 'User'）；
@@ -50,9 +50,10 @@ const pageSchema = Joi.number().integer().min(1).required().messages({
 
 // 42
 const userinfoSchema = pagingSchema.keys({
-  keyword: Joi.string().trim().max(100).allow('').messages({
+  keyword: Joi.string().trim().max(100).allow('').pattern(NO_CONTROL_CHARS).messages({
     'string.base': '「關鍵字」必須為字串',
     'string.max': '「關鍵字」最長 100 字',
+    'string.pattern.base': '「關鍵字」含有不允許的字元',
   }),
   role: Joi.string().valid(...ROLES).messages({
     'any.only': '「角色」不是系統提供的選項',

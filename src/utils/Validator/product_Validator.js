@@ -1,6 +1,6 @@
 const Joi = require('joi');
 const { strictDate } = require('../dateRules');
-const { pagingSchema } = require('./paging_Validator');
+const { pagingSchema, NO_CONTROL_CHARS } = require('./paging_Validator');
 
 // ============ 用於「查詢」功能的常數與驗證模型 (必須保留) ============
 const supportedLanguages = ['zh-TW', 'en-US'];
@@ -678,9 +678,10 @@ const getTourSearch = pagingSchema
     country: Joi.string().allow('').optional().messages({ 'string.base': '「國家」必須是文字' }),
     region: Joi.string().allow('').optional().messages({ 'string.base': '「地區」必須是文字' }),
     create_date: strictDate('建立日期').optional(),
-    keyword: Joi.string().trim().max(100).allow('').optional().messages({
+    keyword: Joi.string().trim().max(100).allow('').optional().pattern(NO_CONTROL_CHARS).messages({
       'string.base': '「關鍵字」必須是文字',
       'string.max': '「關鍵字」最長 100 字',
+      'string.pattern.base': '「關鍵字」含有不允許的字元',
     }),
   });
 
