@@ -1602,17 +1602,57 @@ async function post_tourHiddenShare(req, res, next) {
   }
 }
 
+// 儲存 key 的最後一段（檔名）以 UTF-8 計不超過 255 bytes（一般檔案系統的單一檔名上限）
+const MAX_STORED_NAME_BYTES = 255;
+const DEFAULT_UPLOAD_NAME = 'image';
+const MAX_EXT_BYTES = 16;
+
+// 清理 originalname：還原 UTF-8、取 basename、去掉 / \ 與控制字元，空字串給預設名稱
+function cleanUploadName(originalname) {
+  let name = String(originalname || '');
+  // multer 1.4.5 不帶 defParamCharset，busboy 以 latin1 解碼 filename；瀏覽器送的是 UTF-8 bytes，這裡還原
+  if (/^[\u0000-\u00ff]*$/.test(name)) {
+    const decoded = Buffer.from(name, 'latin1').toString('utf8');
+    if (!decoded.includes('\ufffd')) name = decoded;
+  }
+  name = name.replace(/[\u0000-\u001f\u007f]/g, '');
+  name = name.split(/[\\/]+/).filter(Boolean).pop() || '';
+  return name === '' || name === '.' || name === '..' ? DEFAULT_UPLOAD_NAME : name;
+}
+
+// 名稱太長時截斷主體（以字元為單位，不會切斷多位元組字元）並保留副檔名；
+// 選擇截斷而不是回 400，是因為檔名不是使用者能控制的輸入（相機或下載的檔名），拒絕會讓合法的圖片上傳不了
+function fitUploadName(name, prefix) {
+  const max = MAX_STORED_NAME_BYTES - Buffer.byteLength(prefix);
+  if (Buffer.byteLength(name) <= max) return name;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 && Buffer.byteLength(name.slice(dot)) <= MAX_EXT_BYTES ? name.slice(dot) : '';
+  const chars = Array.from(ext ? name.slice(0, dot) : name);
+  while (chars.length > 0 && Buffer.byteLength(chars.join('') + ext) > max) chars.pop();
+  return (chars.join('') || DEFAULT_UPLOAD_NAME) + ext;
+}
+
 // [POST] 管理者上傳商品圖片：依上傳順序逐張存入儲存空間，回傳網址（順序同上傳順序）
+// key 為 products/images/<ISO 時間>-<本次請求的序號>-<清理後的原檔名>；序號避免同一毫秒內的同名檔互相覆蓋
 async function post_productImages(req, res, next) {
+  const dbdata = [];
   try {
-    const dbdata = [];
-    for (const file of req.files) {
-      const key = `products/images/${new Date().toISOString()}-${file.originalname}`;
+    for (const [i, file] of req.files.entries()) {
+      const prefix = `${new Date().toISOString()}-${i}-`;
+      const key = `products/images/${prefix}${fitUploadName(cleanUploadName(file.originalname), prefix)}`;
       dbdata.push({ url: await storage.upload(file.buffer, key, file.mimetype) });
     }
     return resStatus({ res, status: 201, message: '上傳成功', dbdata });
   } catch (error) {
     console.error('商品圖片上傳失敗:', error);
+    // 中途失敗：回收已寫入的檔案；回收失敗只記 log，不蓋掉原本的錯誤
+    for (const { url } of dbdata) {
+      try {
+        if ((await storage.remove(url)) === false) console.error('回收已上傳的圖片失敗（找不到檔案）:', url);
+      } catch (removeError) {
+        console.error('回收已上傳的圖片失敗:', url, removeError);
+      }
+    }
     next(error);
   }
 }

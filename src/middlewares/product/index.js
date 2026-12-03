@@ -38,6 +38,33 @@ function uploadErrorMessage(err) {
   return UPLOAD_ERROR_MESSAGES[err.code] || '圖片上傳失敗';
 }
 
+// busboy 對「客戶端送來的 multipart 本身有問題」丟出的錯誤訊息（node_modules/busboy/lib 的 index.js、types/multipart.js）。
+// 這些錯誤沒有 code，只能用訊息判定；不在清單內的錯誤一律視為非預期，走 next(err) → 500，不外洩訊息。
+const MALFORMED_MULTIPART_MESSAGES = new Set([
+  'Multipart: Boundary not found', // Content-Type 缺 boundary
+  'Malformed content type',
+  'Missing Content-Type',
+  'Malformed part header',
+  'Unexpected end of form', // body 被截斷
+  'Unexpected end of file', // 檔案內容中途被截斷
+]);
+
+function handleUploadError(err, res, next) {
+  if (err instanceof multer.MulterError) {
+    return resStatus({ res, status: 400, message: uploadErrorMessage(err) });
+  }
+  // 自訂錯誤（圖片格式）
+  if (err.code === 'INVALID_FILE_TYPE') {
+    return resStatus({ res, status: 400, message: err.message });
+  }
+  if (MALFORMED_MULTIPART_MESSAGES.has(err.message)) {
+    console.error('上傳資料格式不正確:', err);
+    return resStatus({ res, status: 400, message: '上傳資料格式不正確' });
+  }
+  console.error('圖片上傳時發生未預期的錯誤:', err);
+  return next(err);
+}
+
 // [POST] 編號 46 : 管理者新增旅遊項目 - 圖片上傳處理
 function productImageUpload() {
   const multipleUpload = upload.fields([
@@ -57,31 +84,7 @@ function productImageUpload() {
   return (req, res, next) => {
     multipleUpload(req, res, (err) => {
       if (err) {
-        // 處理 Multer 錯誤
-        if (err instanceof multer.MulterError) {
-          const message = uploadErrorMessage(err);
-          return resStatus({
-            res,
-            status: 400,
-            message,
-          });
-        }
-
-        // 自訂錯誤（圖片格式）
-        if (err.code === 'INVALID_FILE_TYPE') {
-          return resStatus({
-            res,
-            status: 400,
-            message: err.message,
-          });
-        }
-
-        // 其他未知錯誤
-        return resStatus({
-          res,
-          status: 500,
-          message: err.message || '圖片上傳時發生未知錯誤',
-        });
+        return handleUploadError(err, res, next);
       }
 
       // 檢查必要的圖片欄位
@@ -126,13 +129,7 @@ function productImagesUpload() {
   return (req, res, next) => {
     arrayUpload(req, res, (err) => {
       if (err) {
-        if (err instanceof multer.MulterError) {
-          return resStatus({ res, status: 400, message: uploadErrorMessage(err) });
-        }
-        if (err.code === 'INVALID_FILE_TYPE') {
-          return resStatus({ res, status: 400, message: err.message });
-        }
-        return resStatus({ res, status: 500, message: err.message || '圖片上傳時發生未知錯誤' });
+        return handleUploadError(err, res, next);
       }
       if (!req.files || req.files.length === 0) {
         return resStatus({ res, status: 400, message: '請選擇要上傳的圖片' });
