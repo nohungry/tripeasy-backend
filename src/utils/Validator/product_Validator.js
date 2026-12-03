@@ -675,8 +675,14 @@ const getTourSearch = pagingSchema
       'any.only': STATUS_MESSAGE,
       'string.base': STATUS_MESSAGE,
     }),
-    country: Joi.string().allow('').optional().messages({ 'string.base': '「國家」必須是文字' }),
-    region: Joi.string().allow('').optional().messages({ 'string.base': '「地區」必須是文字' }),
+    country: Joi.string().allow('').optional().pattern(NO_CONTROL_CHARS).messages({
+      'string.base': '「國家」必須是文字',
+      'string.pattern.base': '「國家」含有不允許的字元',
+    }),
+    region: Joi.string().allow('').optional().pattern(NO_CONTROL_CHARS).messages({
+      'string.base': '「地區」必須是文字',
+      'string.pattern.base': '「地區」含有不允許的字元',
+    }),
     create_date: strictDate('建立日期').optional(),
     keyword: Joi.string().trim().max(100).allow('').optional().pattern(NO_CONTROL_CHARS).messages({
       'string.base': '「關鍵字」必須是文字',
