@@ -14,7 +14,7 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { 
     fileSize: 5 * 1024 * 1024,  // 限制 5MB
-    files: 15  // 最多7張圖片
+    files: 10  // 一次最多 10 張圖片（/add 的十個欄位各一張；/images 最多 10 張）
   },
   fileFilter: (req, file, cb) => {
     if (!file.mimetype.startsWith('image/')) {
@@ -25,6 +25,18 @@ const upload = multer({
     cb(null, true);
   },
 });
+
+// multer 1.4.5 的錯誤碼（lib/multer-error.js）：這裡只對照實際會發生的碼
+// LIMIT_FILE_COUNT：busboy 的 files 上限（第 11 個檔）；欄位 maxCount 超過時是 LIMIT_UNEXPECTED_FILE
+const UPLOAD_ERROR_MESSAGES = {
+  LIMIT_FILE_SIZE: '圖片太大，請小於 5MB',
+  LIMIT_FILE_COUNT: '一次最多上傳 10 張圖片',
+  LIMIT_UNEXPECTED_FILE: '不支援的檔案欄位',
+};
+
+function uploadErrorMessage(err) {
+  return UPLOAD_ERROR_MESSAGES[err.code] || '圖片上傳失敗';
+}
 
 // [POST] 編號 46 : 管理者新增旅遊項目 - 圖片上傳處理
 function productImageUpload() {
@@ -47,13 +59,7 @@ function productImageUpload() {
       if (err) {
         // 處理 Multer 錯誤
         if (err instanceof multer.MulterError) {
-          const codeMap = {
-            LIMIT_FILE_SIZE: '圖片太大，請小於 5MB',
-            LIMIT_FILE_COUNT: '每個欄位只能上傳一張圖片',
-            LIMIT_FILES: '總共只能上傳 15 張圖片',
-            LIMIT_UNEXPECTED_FILE: '不支援的檔案欄位',
-          };
-          const message = codeMap[err.code] || '圖片上傳失敗';
+          const message = uploadErrorMessage(err);
           return resStatus({
             res,
             status: 400,
@@ -108,6 +114,29 @@ function productImageUpload() {
         });
       }
 
+      next();
+    });
+  };
+}
+
+// [POST] 管理者上傳商品圖片（欄位 images，最多 10 張）
+function productImagesUpload() {
+  const arrayUpload = upload.array('images', 10);
+
+  return (req, res, next) => {
+    arrayUpload(req, res, (err) => {
+      if (err) {
+        if (err instanceof multer.MulterError) {
+          return resStatus({ res, status: 400, message: uploadErrorMessage(err) });
+        }
+        if (err.code === 'INVALID_FILE_TYPE') {
+          return resStatus({ res, status: 400, message: err.message });
+        }
+        return resStatus({ res, status: 500, message: err.message || '圖片上傳時發生未知錯誤' });
+      }
+      if (!req.files || req.files.length === 0) {
+        return resStatus({ res, status: 400, message: '請選擇要上傳的圖片' });
+      }
       next();
     });
   };
@@ -519,4 +548,5 @@ module.exports = {
   patch_tourStatus,
   delete_tourProduct,
   productImageUpload,
+  productImagesUpload,
 };

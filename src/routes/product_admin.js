@@ -12,6 +12,9 @@ const requirePermission = require('../middlewares/requirePermission');
 // [POST] 編號 46 : 管理者新增旅遊項目
 router.post('/add', auth, requirePermission('product:write'), mw.productImageUpload(), mw.post_Product, controller.post_admin_product);
 
+// [POST] 管理者上傳商品圖片（宣告在 /:tour_id 之前）
+router.post('/images', auth, requirePermission('product:write'), mw.productImagesUpload(), controller.post_productImages);
+
 // [GET] 47 : 管理者查看刊登的旅遊項目
 router.get('/', auth, requirePermission('product:read'), mw.get_tourSearch, controller.get_tourSearch);
 

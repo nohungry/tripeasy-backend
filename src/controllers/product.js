@@ -6,6 +6,7 @@ const { hasPurchased, hasReviewed } = require('../utils/purchase');
 const { escapeLike } = require('../utils/sqlText');
 // === 新增：Firebase 上傳輔助函數 ===
 const { uploadProductImages } = require('../utils/firebaseUpload');
+const storage = require('../utils/storage');
 
 function buildDynamicTourSQL(query) {
   const {
@@ -1601,6 +1602,21 @@ async function post_tourHiddenShare(req, res, next) {
   }
 }
 
+// [POST] 管理者上傳商品圖片：依上傳順序逐張存入儲存空間，回傳網址（順序同上傳順序）
+async function post_productImages(req, res, next) {
+  try {
+    const dbdata = [];
+    for (const file of req.files) {
+      const key = `products/images/${new Date().toISOString()}-${file.originalname}`;
+      dbdata.push({ url: await storage.upload(file.buffer, key, file.mimetype) });
+    }
+    return resStatus({ res, status: 201, message: '上傳成功', dbdata });
+  } catch (error) {
+    console.error('商品圖片上傳失敗:', error);
+    next(error);
+  }
+}
+
 module.exports = {
   get_tourEligibility,
   post_tourReview,
@@ -1610,6 +1626,7 @@ module.exports = {
   get_tourReview,
   get_tourHiddenPlay,
   post_admin_product,
+  post_productImages,
   // post_Touradd,
   get_tourSearch,
   get_tourDetail,
