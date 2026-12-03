@@ -57,7 +57,8 @@ function handleUploadError(err, res, next) {
   if (err.code === 'INVALID_FILE_TYPE') {
     return resStatus({ res, status: 400, message: err.message });
   }
-  if (MALFORMED_MULTIPART_MESSAGES.has(err.message)) {
+  // multipart 但不是 form-data（例如 multipart/mixed）：busboy 在建構時丟 Unsupported content type: <type>
+  if (MALFORMED_MULTIPART_MESSAGES.has(err.message) || String(err.message).startsWith('Unsupported content type:')) {
     console.error('上傳資料格式不正確:', err);
     return resStatus({ res, status: 400, message: '上傳資料格式不正確' });
   }

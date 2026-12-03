@@ -1615,7 +1615,9 @@ function cleanUploadName(originalname) {
     const decoded = Buffer.from(name, 'latin1').toString('utf8');
     if (!decoded.includes('\ufffd')) name = decoded;
   }
-  name = name.replace(/[\u0000-\u001f\u007f]/g, '');
+  // 控制字元要在還原 UTF-8 之後才處理：UTF-8 的後續位元組落在 0x80-0xbf，先清會把它們吃掉
+  // 去掉 C0、DEL、C1（\u0080-\u009f）與雙向控制字元（\u202a-\u202e、\u2066-\u2069）
+  name = name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
   name = name.split(/[\\/]+/).filter(Boolean).pop() || '';
   return name === '' || name === '.' || name === '..' ? DEFAULT_UPLOAD_NAME : name;
 }
@@ -1627,9 +1629,18 @@ function fitUploadName(name, prefix) {
   if (Buffer.byteLength(name) <= max) return name;
   const dot = name.lastIndexOf('.');
   const ext = dot > 0 && Buffer.byteLength(name.slice(dot)) <= MAX_EXT_BYTES ? name.slice(dot) : '';
-  const chars = Array.from(ext ? name.slice(0, dot) : name);
-  while (chars.length > 0 && Buffer.byteLength(chars.join('') + ext) > max) chars.pop();
-  return (chars.join('') || DEFAULT_UPLOAD_NAME) + ext;
+  const body = ext ? name.slice(0, dot) : name;
+  // 逐個 code point 累加 UTF-8 bytes，超過上限就停止：O(n)
+  const budget = max - Buffer.byteLength(ext);
+  let used = 0;
+  let end = 0;
+  for (const ch of body) {
+    const bytes = Buffer.byteLength(ch);
+    if (used + bytes > budget) break;
+    used += bytes;
+    end += ch.length;
+  }
+  return (body.slice(0, end) || DEFAULT_UPLOAD_NAME) + ext;
 }
 
 // [POST] 管理者上傳商品圖片：依上傳順序逐張存入儲存空間，回傳網址（順序同上傳順序）
