@@ -85,7 +85,7 @@ async function get_admin_promotionTours(req, res, next) {
     const { rows } = await pool.query(
       `WITH filtered AS (
          SELECT t.tour_id, t.title, t.status, t.price, t.created_at,
-                n.notification_id AS promo_id, n.discount,
+                n.notification_id AS promo_id, n.discount::int AS discount,
                 to_char(n.start_date, 'YYYY-MM-DD') AS promo_start,
                 to_char(n.end_date, 'YYYY-MM-DD') AS promo_end,
                 n.promo_price
@@ -115,7 +115,7 @@ async function get_admin_promotionTours(req, res, next) {
             : {
                 start_date: row.promo_start,
                 end_date: row.promo_end,
-                discount_percent: Math.round(row.discount),
+                discount_percent: row.discount,
                 promo_price: row.promo_price,
               },
       }));
