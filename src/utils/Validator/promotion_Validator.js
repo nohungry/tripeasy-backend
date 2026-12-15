@@ -1,84 +1,89 @@
 const Joi = require('joi');
-const supportedLanguages = ['zh-TW', 'en-US'];
+const { pagingSchema, NO_CONTROL_CHARS } = require('./paging_Validator');
+const { strictDate } = require('../dateRules');
 
-const baseSchema = Joi.object({
-  tour_ids: Joi.alternatives()
-    .try(
-      Joi.string().uuid({ version: 'uuidv4' }),
-      Joi.array()
-        .items(Joi.string().uuid({ version: 'uuidv4' }))
-        .min(1)
-    )
-    .messages({
-      'alternatives.match': '「tour_ids」必須是單一 UUID 或 UUID 陣列',
-      'any.required': '「tour_ids」為必填欄位',
-    }),
+const TOUR_REQUIRED = '請選擇至少一個行程';
+const TOUR_FORMAT = '「行程」編號格式不正確';
+const MAX_TOURS = 50;
 
-  discount_rate: Joi.number().greater(0).less(1).messages({
-    'number.base': '「discount_rate」必須是數字',
-    'number.greater': '「discount_rate」必須大於 0',
-    'number.less': '「discount_rate」必須小於 1',
-    'any.required': '「discount_rate」為必填欄位',
-  }),
-
-  start_date: Joi.date().iso().messages({
-    'date.base': '「start_date」必須是合法日期',
-    'any.required': '「start_date」為必填欄位',
-  }),
-
-  end_date: Joi.date().iso().min(Joi.ref('start_date')).messages({
-    'date.base': '「end_date」必須是合法日期',
-    'date.min': '「end_date」不能早於 start_date',
-    'any.required': '「end_date」為必填欄位',
-  }),
+const tourId = Joi.string().uuid({ version: 'uuidv4' }).lowercase().messages({
+  'string.base': TOUR_FORMAT,
+  'string.empty': TOUR_FORMAT,
+  'string.guid': TOUR_FORMAT,
 });
 
-const queryPromotionSchema = Joi.object({
-  country: Joi.string().optional().messages({
+// 單一 UUID 或 1–50 個 UUID 的陣列。用 conditional 而不是 try，才分得出「空陣列」與「格式錯」。
+// 超過 50 個沒有指定訊息，走 userMessage 的通用訊息。
+const tourIds = Joi.alternatives()
+  .conditional(Joi.array(), {
+    then: Joi.array().items(tourId).min(1).max(MAX_TOURS).messages({
+      'array.min': TOUR_REQUIRED,
+      'array.includesRequiredUnknowns': TOUR_REQUIRED,
+    }),
+    otherwise: tourId,
+  })
+  .required()
+  .messages({ 'any.required': TOUR_REQUIRED });
+
+const PERCENT_MESSAGE = '「折扣百分比」必須是 1 到 99 的整數';
+const discountPercent = Joi.number().integer().min(1).max(99).required().messages({
+  'any.required': PERCENT_MESSAGE,
+  'number.base': PERCENT_MESSAGE,
+  'number.integer': PERCENT_MESSAGE,
+  'number.min': PERCENT_MESSAGE,
+  'number.max': PERCENT_MESSAGE,
+  'number.unsafe': PERCENT_MESSAGE,
+  'number.infinity': PERCENT_MESSAGE,
+});
+
+const endDate = strictDate('結束日期')
+  .custom((value, helpers) => {
+    const start = helpers.state.ancestors[0]?.start_date;
+    // 兩個都是 YYYY-MM-DD，字串比較即日期比較；開始日期本身不合法時，由它自己的規則回報
+    if (typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) && value < start) {
+      return helpers.error('date.order');
+    }
+    return value;
+  })
+  .messages({ 'date.order': '「結束日期」不可早於「開始日期」' });
+
+const createPromotionSchema = Joi.object({
+  tour_ids: tourIds,
+  discount_percent: discountPercent,
+  start_date: strictDate('開始日期'),
+  end_date: endDate,
+});
+
+const deletePromotionSchema = Joi.object({
+  tour_ids: tourIds,
+});
+
+const keywordRule = Joi.string().trim().max(100).allow('').pattern(NO_CONTROL_CHARS).messages({
+  'string.base': '「關鍵字」必須為字串',
+  'string.max': '「關鍵字」最長 100 字',
+  'string.pattern.base': '「關鍵字」含有不允許的字元',
+});
+
+const queryPromotionSchema = pagingSchema.keys({
+  keyword: keywordRule,
+  country: Joi.string().allow('').pattern(NO_CONTROL_CHARS).messages({
     'string.base': '「國家」必須是文字',
+    'string.pattern.base': '「國家」含有不允許的字元',
   }),
-
-  region: Joi.string().optional().messages({
+  region: Joi.string().allow('').pattern(NO_CONTROL_CHARS).messages({
     'string.base': '「地區」必須是文字',
+    'string.pattern.base': '「地區」含有不允許的字元',
   }),
-
-  create_date: Joi.date().iso().optional().messages({
-    'date.base': '「建立日期」必須是合法日期',
-    'date.format': '「建立日期」格式應為 YYYY-MM-DD',
-  }),
-
-  keyword: Joi.string().allow('').optional().messages({
-    'string.base': '「關鍵字」必須是文字',
-  }),
-
-  page: Joi.number().integer().min(1).default(1).messages({
-    'number.base': '「page」必須是數字',
-    'number.min': '「page」最小值為 1',
-  }),
-
-  limit: Joi.number().integer().min(1).default(10).messages({
-    'number.base': '「limit」必須是數字',
-    'number.min': '「limit」最小值為 1',
-  }),
-
-  lang: Joi.string()
-    .valid(...supportedLanguages)
-    .default('zh-TW')
-    .messages({
-      'any.only': '「lang」僅支援 zh-TW、en-US',
-      'string.base': '「lang」必須是文字',
-    }),
+  create_date: strictDate('建立日期').optional(),
 });
 
-const createPromotionSchema = baseSchema.fork(
-  ['tour_ids', 'discount_rate', 'start_date', 'end_date'],
-  (field) => field.required()
-);
-
-const deletePromotionSchema = baseSchema.fork(['tour_ids'], (field) => field.required());
+const promotionToursSchema = pagingSchema.keys({
+  keyword: keywordRule,
+});
 
 module.exports = {
   queryPromotionSchema,
   createPromotionSchema,
   deletePromotionSchema,
+  promotionToursSchema,
 };
