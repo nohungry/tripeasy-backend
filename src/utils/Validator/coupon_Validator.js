@@ -1,63 +1,91 @@
 const Joi = require('joi');
+const { pagingSchema, MULTILINE_TEXT } = require('./paging_Validator');
+
+const COUPON_ID_REQUIRED = '請選擇至少一張優惠券';
+const COUPON_ID_FORMAT = '「優惠券」編號格式不正確';
+const USER_ID_REQUIRED = '請選擇至少一位會員';
+const USER_ID_FORMAT = '「會員」編號格式不正確';
+const CODE_REQUIRED = '請填寫「優惠券代碼」';
+const CODE_FORMAT = '「優惠券代碼」必須是 6 碼大寫英數組合';
+const AMOUNT_REQUIRED = '請填寫「折抵金額」';
+const AMOUNT_INVALID = '「折抵金額」必須大於 0';
+const END_DATE_REQUIRED = '請填寫「到期日」';
+const END_DATE_INVALID = '「到期日」必須是合法日期';
+const DESC_REQUIRED = '請填寫「優惠券說明」';
+
+const idItem = (format) =>
+  Joi.string()
+    .uuid({ version: 'uuidv4' })
+    .messages({
+      'string.base': format,
+      'string.empty': format,
+      'string.guid': format,
+    });
+
+// 單一 id 或 id 陣列：缺或空陣列 → required；元素格式錯 → format
+const idList = (required, format) =>
+  Joi.alternatives()
+    .try(idItem(format), Joi.array().items(idItem(format)).min(1))
+    .messages({
+      'alternatives.match': format,
+      'alternatives.types': format,
+      'any.required': required,
+      'array.min': required,
+      'array.base': format,
+      'array.includes': format,
+    });
 
 const baseSchema = Joi.object({
-  coupon_ids: Joi.alternatives()
-    .try(
-      Joi.string().uuid({ version: 'uuidv4' }),
-      Joi.array()
-        .items(Joi.string().uuid({ version: 'uuidv4' }))
-        .min(1)
-    )
-    .messages({
-      'alternatives.match': '「coupon_ids」必須是單一 UUID 或 UUID 陣列',
-      'any.required': '「coupon_ids」為必填欄位',
-    }),
+  coupon_ids: idList(COUPON_ID_REQUIRED, COUPON_ID_FORMAT),
 
-  user_ids: Joi.alternatives()
-    .try(
-      Joi.string().uuid({ version: 'uuidv4' }),
-      Joi.array()
-        .items(Joi.string().uuid({ version: 'uuidv4' }))
-        .min(1)
-    )
-    .messages({
-      'alternatives.match': '「user_ids」必須是單一 UUID 或 UUID 陣列',
-      'any.required': '「user_ids」為必填欄位',
-    }),
+  user_ids: idList(USER_ID_REQUIRED, USER_ID_FORMAT),
 
   user_id: Joi.string().uuid({ version: 'uuidv4' }).messages({
-    'string.base': '「user_id」必須是文字格式',
-    'string.guid': '「user_id」必須是有效的 UUIDv4 格式',
-    'any.required': '「user_id」為必填欄位',
+    'string.base': USER_ID_FORMAT,
+    'string.empty': USER_ID_FORMAT,
+    'string.guid': USER_ID_FORMAT,
+    'any.required': USER_ID_FORMAT,
   }),
 
-  coupon: Joi.string().messages({
-    'string.base': '「優惠卷代碼」必須是文字',
-    'string.empty': '「優惠卷代碼」不可為空',
-    'any.required': '「優惠卷代碼」為必填欄位',
-  }),
+  // 代碼固定 6 碼大寫英數（V10 之後 DB 唯一）
+  coupon: Joi.string()
+    .pattern(/^[A-Z0-9]{6}$/)
+    .messages({
+      'string.base': CODE_FORMAT,
+      'string.pattern.base': CODE_FORMAT,
+      'string.empty': CODE_REQUIRED,
+      'any.required': CODE_REQUIRED,
+    }),
 
   end_date: Joi.date().iso().messages({
-    'date.base': '「優惠卷結束日期」必須是合法日期',
-    'any.required': '「優惠卷結束日期」為必填欄位',
+    'date.base': END_DATE_INVALID,
+    'date.format': END_DATE_INVALID,
+    'any.required': END_DATE_REQUIRED,
   }),
 
   discount_amount: Joi.number().greater(0).messages({
-    'number.base': '「優惠折扣數」必須是數字',
-    'number.greater': '「優惠折扣數」必須大於 0',
-    'any.required': '「優惠折扣數」為必填欄位',
+    'number.base': AMOUNT_INVALID,
+    'number.greater': AMOUNT_INVALID,
+    'number.unsafe': AMOUNT_INVALID,
+    'number.infinity': AMOUNT_INVALID,
+    'any.required': AMOUNT_REQUIRED,
   }),
 
-  description: Joi.string().messages({
-    'string.base': '「優惠卷描述」必須是文字',
-    'string.empty': '「優惠卷描述」不可為空',
-    'any.required': '「優惠卷描述」為必填欄位',
+  // 先 trim 再驗證與儲存（只去頭尾空白）；多行文字
+  description: Joi.string().trim().min(1).max(500).pattern(MULTILINE_TEXT).messages({
+    'string.base': DESC_REQUIRED,
+    'string.empty': DESC_REQUIRED,
+    'string.min': DESC_REQUIRED,
+    'string.max': '「優惠券說明」最長 500 字',
+    'string.pattern.base': '「優惠券說明」含有不允許的字元',
+    'any.required': DESC_REQUIRED,
   }),
 
   coupon_id: Joi.string().uuid({ version: 'uuidv4' }).messages({
-    'string.base': '「coupon_id」必須是文字',
-    'string.guid': '「coupon_id」必須是有效的 UUID 格式',
-    'any.required': '「coupon_id」為必填欄位',
+    'string.base': COUPON_ID_FORMAT,
+    'string.empty': COUPON_ID_FORMAT,
+    'string.guid': COUPON_ID_FORMAT,
+    'any.required': COUPON_ID_FORMAT,
   }),
 });
 
@@ -65,7 +93,8 @@ const createCouponSchema = baseSchema.fork(
   ['coupon', 'end_date', 'discount_amount', 'description'],
   (field) => field.required()
 );
-const queryCouponSchema = Joi.object({
+// 精確比對代碼；分頁與語言沿用 pagingSchema
+const queryCouponSchema = pagingSchema.keys({
   coupon: baseSchema.extract('coupon'),
 });
 const getCouponDetailSchema = baseSchema.fork(['coupon_id'], (field) => field.required());

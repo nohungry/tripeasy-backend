@@ -7,7 +7,7 @@ async function post_admin_coupon(req, res, next) {
 
   try {
     const result = await pool.query(
-      `INSERT INTO public.coupon (code, discount, description, expire_date)
+      `INSERT INTO public."coupon" (code, discount, description, expire_date)
         VALUES ($1, $2, $3, $4)`,
       [coupon, discount_amount, description, end_date]
     );
@@ -26,6 +26,15 @@ async function post_admin_coupon(req, res, next) {
       });
     }
   } catch (error) {
+    // [HTTP 409] 優惠券代碼重複：middleware 預檢之後才被其他請求搶先寫入（唯一約束 coupon_code_key）
+    if (error.code === '23505' && error.constraint === 'coupon_code_key') {
+      resStatus({
+        res,
+        status: 409,
+        message: '優惠券代碼重複',
+      });
+      return;
+    }
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
@@ -34,34 +43,32 @@ async function post_admin_coupon(req, res, next) {
 
 // [GET] 編號 62 : 管理者查看優惠卷清單
 async function get_admin_coupon(req, res, next) {
-  const { coupon } = req.query;
-  const conditions = [];
-  const values = [];
-  let paramIndex = 1;
+  const { coupon, page, limit } = req.query;
 
   try {
-    if (coupon) {
-      conditions.push(`code = $${paramIndex++}`);
-      values.push(coupon);
-    }
+    const { rows } = await pool.query(
+      `WITH filtered AS (
+         SELECT c.coupon_id, c.code, c.discount, c.description, c.expire_date, c.created_at
+         FROM public."coupon" c
+         WHERE ($1::text IS NULL OR c.code = $1::text)
+       )
+       SELECT p.*, t.total
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN LATERAL (
+         SELECT * FROM filtered ORDER BY created_at DESC, coupon_id LIMIT $2 OFFSET $3
+       ) p ON TRUE
+       ORDER BY p.created_at DESC, p.coupon_id`,
+      [coupon || null, limit, (page - 1) * limit]
+    );
 
-    const whereClause = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
-    const result = await pool.query(`select * from coupon c ${whereClause}`, values);
+    const data = rows.filter((row) => row.coupon_id !== null).map(({ total, ...row }) => row);
 
-    if (result.rowCount > 0) {
-      resStatus({
-        res,
-        status: 200,
-        message: '查詢成功',
-        dbdata: result.rows,
-      });
-    } else {
-      resStatus({
-        res,
-        status: 200,
-        message: '查無資料',
-      });
-    }
+    resStatus({
+      res,
+      status: 200,
+      message: '查詢成功',
+      dbdata: { data, total: rows[0].total },
+    });
   } catch (error) {
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);

@@ -2,21 +2,20 @@ const resStatus = require('../../utils/resStatus.js');
 const { pool } = require('../../config/database');
 
 const coupon_Validator = require('../../utils/Validator/coupon_Validator.js');
+const { userMessage } = require('../../utils/Validator/joiMessage.js');
 
 // [POST] 編號 61 : 管理者新增優惠卷
 async function postCoupon(req, res, next) {
-  const { error } = coupon_Validator.createCouponSchema.validate(req.body);
+  const { error, value } = coupon_Validator.createCouponSchema.validate(req.body);
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error.details[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
+
+  // 只寫回已 trim 的說明；其餘欄位維持原值（end_date 不轉成 Date，避免時區偏移改變寫入值）
+  req.body.description = value.description;
 
   // [HTTP 409] 優惠券代碼重複
   const couponRepo = await pool.query('SELECT * FROM public."coupon" where code = $1', [
@@ -37,19 +36,15 @@ async function postCoupon(req, res, next) {
 
 // [GET] 編號 62 : 管理者查看優惠卷清單
 async function getCoupon(req, res, next) {
-  const { error } = coupon_Validator.queryCouponSchema.validate(req.query);
+  const { error, value } = coupon_Validator.queryCouponSchema.validate(req.query);
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error.details[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
 
+  req.query = value;
   next();
 }
 
@@ -59,12 +54,7 @@ async function get_DetailCoupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error.details[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
 
@@ -92,13 +82,7 @@ async function patch_DetailCoupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (paramsError || bodyError) {
-    const message =
-      paramsError?.details?.[0]?.message || bodyError?.details?.[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(paramsError || bodyError) });
     return;
   }
 
@@ -139,12 +123,7 @@ async function patch_endDateCoupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error?.details?.[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
 
@@ -176,12 +155,7 @@ async function delete_Coupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error?.details?.[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
 
@@ -213,12 +187,7 @@ async function post_assign_Coupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error?.details?.[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
 

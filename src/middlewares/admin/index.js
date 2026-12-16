@@ -190,12 +190,7 @@ async function get_userCoupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (error) {
-    const message = error?.details?.[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
 
@@ -222,13 +217,7 @@ async function delete_userCoupon(req, res, next) {
 
   // [HTTP 400] 資料錯誤
   if (paramsError || bodyError) {
-    const message =
-      paramsError?.details?.[0]?.message || bodyError?.details?.[0]?.message || '欄位驗證錯誤';
-    resStatus({
-      res: res,
-      status: 400,
-      message: message,
-    });
+    resStatus({ res, status: 400, message: userMessage(paramsError || bodyError) });
     return;
   }
 
