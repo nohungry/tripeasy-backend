@@ -140,170 +140,47 @@ async function getUserSearch(req, res, next) {
   next();
 }
 
-// [POST] 53 : 管理者新增異動通知
+// [POST] 53 : 管理者新增異動通知（只驗證；行程是否存在由 controller 在交易內鎖定時判斷）
 async function post_Changeinfo(req, res, next) {
-  const { tour_ids, message } = req.body;
-
-  // [400] 欄位未填寫正確 tour_ids=[]
-  if( tour_ids.length === 0) {
-    resStatus({
-      res: res,
-      status: 400,
-      message: '欄位未填寫正確',
-    })
-    return;
-  };
-
-  // [400] 已存在異動通知
-  for (const tour_id of tour_ids) {
-    const notificationResult = await pool.query(
-      'SELECT tour_id FROM public."notification" WHERE tour_id = $1',
-      [tour_id]
-    );
-  const foundIds = notificationResult.rows.map(row => row.tour_id);
-  const fail_ids = tour_ids.filter(id => foundIds.includes(id));
-  if (fail_ids.length > 0) {
-      resStatus({
-        res: res,
-        status: 400,
-        message: '已存在異動通知',
-      });
-      return;
-    }
-
-  // [400] 欄位未填寫正確
-  const { error } = isValidator.postChangeinfo.validate({ tour_id, message }, {
-    abortEarly: false,
-    stripUnknown: true
-  });
+  const { error, value } = isValidator.postChangeinfo.validate(req.body ?? {}, { abortEarly: false });
   if (error) {
-    resStatus({
-      res: res,
-      status: 400,
-      message: '欄位未填寫正確',
-    });
-    return;
-    }
-  }
-
-  // [404] 查無此項目
-  const dbResult = await pool.query(
-    'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1)',
-    [tour_ids]
-  );
-  if (dbResult.rows.length !== tour_ids.length) {
-    resStatus({
-      res: res,
-      status: 404,
-      message: '查無此項目',
-    });
+    resStatus({ res: res, status: 400, message: userMessage(error) });
     return;
   }
-
+  req.body = value;
   next();
 }
 
-// [GET] 54 : 管理者查看異動通知
+// [GET] 54 : 管理者查看異動通知（未知參數忽略）（只驗證；行程是否存在由 controller 在交易內鎖定時判斷）
 async function get_Changeinfo(req, res, next) {
-  // [400] 欄位未填寫正確
-  const { error } = isValidator.getChangeinfo.validate(req.query, {
-    abortEarly: false,
-    stripUnknown: true
-  });
+  const { error, value } = isValidator.getChangeinfo.validate(req.query ?? {}, { abortEarly: false, stripUnknown: true });
   if (error) {
-    resStatus({
-      res: res,
-      status: 400,
-      message: '欄位未填寫正確',
-    });
+    resStatus({ res: res, status: 400, message: userMessage(error) });
     return;
   }
-
+  req.query = value;
   next();
 }
 
-// [PATCH] 55 : 管理者修改異動通知
+// [PATCH] 55 : 管理者修改異動通知（只驗證；行程是否存在由 controller 在交易內鎖定時判斷）
 async function patch_Changeinfo(req, res, next) {
-  const { tour_ids, message } = req.body;
-
-  // [400] 欄位未填寫正確
-    const { error } = isValidator.patchChangeinfo.validate({ tour_ids, message }, {
-      abortEarly: false,
-      stripUnknown: true
-    });
-    if (error) {
-      resStatus({
-        res: res,
-        status: 400,
-        message: '欄位未填寫正確',
-      });
-      return;
-    }
-
-  // [404] 查無此項目
-  const dbResult = await pool.query(
-    'SELECT tour_id FROM public."notification" WHERE tour_id = ANY($1)',
-    [tour_ids]
-  );
-  const foundIds = dbResult.rows.map(row => row.tour_id);
-  const fail_ids = tour_ids.filter(id => !foundIds.includes(id));
-  if (fail_ids.length > 0) {
-    resStatus({
-      res: res,
-      status: 404,
-      message: '查無此項目'
-    });
+  const { error, value } = isValidator.patchChangeinfo.validate(req.body ?? {}, { abortEarly: false });
+  if (error) {
+    resStatus({ res: res, status: 400, message: userMessage(error) });
     return;
   }
-
+  req.body = value;
   next();
 }
 
-// [DELETE] 56 : 管理者刪除異動通知
+// [DELETE] 56 : 管理者刪除異動通知（只驗證；行程是否存在由 controller 在交易內鎖定時判斷）
 async function delete_Changeinfo(req, res, next) {
-  const { tour_ids } = req.body;
-  
-  // [400] 欄位未填寫正確 tour_ids=[]
-  if(tour_ids.length === 0) {
-    resStatus({
-        res: res,
-        status: 400,
-        message: '欄位未填寫正確',
-      });
-      return;
-  }
-
-  // [400] 欄位未填寫正確
-  for (const tour_id of tour_ids) {
-    const { error } = isValidator.deleteChangeinfo.validate({ tour_id }, {
-      abortEarly: false,
-      stripUnknown: true
-    });
-    if (error) {
-      resStatus({
-        res: res,
-        status: 400,
-        message: '欄位未填寫正確',
-      });
-      return;
-    }
-  }
-
-  // [404] 查無此項目
-  const dbResult = await pool.query(
-    'SELECT tour_id FROM public."notification" WHERE tour_id = ANY($1)',
-    [tour_ids]
-  );
-  const foundIds = dbResult.rows.map(row => row.tour_id);
-  const fail_ids = tour_ids.filter(id => !foundIds.includes(id));
-  if (fail_ids.length > 0) {
-    resStatus({
-      res: res,
-      status: 404,
-      message: '查無此項目',
-    });
+  const { error, value } = isValidator.deleteChangeinfo.validate(req.body ?? {}, { abortEarly: false });
+  if (error) {
+    resStatus({ res: res, status: 400, message: userMessage(error) });
     return;
   }
+  req.body = value;
   next();
 }
 

@@ -1,6 +1,6 @@
 const Joi = require('joi');
 const { ROLES } = require('../permissions');
-const { pagingSchema, NO_CONTROL_CHARS } = require('./paging_Validator');
+const { pagingSchema, NO_CONTROL_CHARS, MULTILINE_TEXT, tourId, TOUR_REQUIRED, TOUR_FORMAT } = require('./paging_Validator');
 
 const supportedLanguages = ['zh-TW', 'en-US'];
 // 僅 userPurview（PATCH /members/roles）接受五種角色值與小寫 'user'（utils/roles.js 的 changeRoles 寫入前正規化成 'User'）；
@@ -102,31 +102,61 @@ const userSearchSchema = Joi.object({
   user_id: UUIDField,
 });
 
-const postChangeinfo = Joi.object({
-  tour_id: nonEmptyString, //UUIDField
-  message: nonEmptyString,
+// 異動通知：tour_ids 只收 1–50 個標準 UUID 的陣列（單一字串不收）；超過 50 個沒有指定訊息，走 userMessage 的通用訊息
+const changeTourIds = Joi.array().items(tourId).min(1).max(50).required().messages({
+  'array.base': TOUR_FORMAT,
+  'array.min': TOUR_REQUIRED,
+  'array.includesRequiredUnknowns': TOUR_REQUIRED,
+  'any.required': TOUR_REQUIRED,
 });
 
-const getChangeinfo = Joi.object({
-  status: Joi.string().valid(...supportedStatuses) .optional().messages({
-    'any.only': 'status 為 1 或 2',
+const MESSAGE_REQUIRED = '請填寫「異動內容」';
+// 先 trim 再驗證與儲存（只去頭尾空白，中間的換行與 tab 原樣保留）
+const changeMessage = Joi.string().trim().min(1).max(1000).pattern(MULTILINE_TEXT).required().messages({
+  'any.required': MESSAGE_REQUIRED,
+  'string.base': MESSAGE_REQUIRED,
+  'string.empty': MESSAGE_REQUIRED,
+  'string.min': MESSAGE_REQUIRED,
+  'string.max': '「異動內容」最長 1000 字',
+  'string.pattern.base': '「異動內容」含有不允許的字元',
+});
+
+const postChangeinfo = Joi.object({
+  tour_ids: changeTourIds,
+  message: changeMessage,
+});
+
+const getChangeinfo = pagingSchema.keys({
+  status: Joi.string().valid('1', '2').messages({
+    'any.only': '「上下架狀態」只能是 1 或 2',
+    'string.base': '「上下架狀態」只能是 1 或 2',
+    'string.empty': '「上下架狀態」只能是 1 或 2',
   }),
-  page: pageSchema,
-  limit: limitSchema,
-  lang: langSchema,
+  keyword: Joi.string().trim().max(100).allow('').pattern(NO_CONTROL_CHARS).messages({
+    'string.base': '「關鍵字」必須為字串',
+    'string.max': '「關鍵字」最長 100 字',
+    'string.pattern.base': '「關鍵字」含有不允許的字元',
+  }),
+  country: Joi.string().allow('').pattern(NO_CONTROL_CHARS).messages({
+    'string.base': '「國家」必須是文字',
+    'string.pattern.base': '「國家」含有不允許的字元',
+  }),
+  region: Joi.string().allow('').pattern(NO_CONTROL_CHARS).messages({
+    'string.base': '「地區」必須是文字',
+    'string.pattern.base': '「地區」含有不允許的字元',
+  }),
+  has_change: Joi.boolean().messages({
+    'boolean.base': '「是否有異動」只能是 true 或 false',
+  }),
 });
 
 const patchChangeinfo = Joi.object({
-  tour_id:  Joi.array().items(UUIDField).min(1).required().messages({
-    'array.base': 'user_ids 必須為 UUID 陣列',
-    'array.min': 'user_ids 至少需包含一個 UUID',
-    'any.required': 'user_ids 為必填欄位',
-  }),
-  message: nonEmptyString,
+  tour_ids: changeTourIds,
+  message: changeMessage,
 });
 
 const deleteChangeinfo = Joi.object({
-  tour_id: nonEmptyString //UUIDField
+  tour_ids: changeTourIds,
 });
 
 // 退款

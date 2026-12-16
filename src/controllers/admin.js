@@ -131,133 +131,180 @@ async function get_userSearch(req, res, next) {
   }
 }
 
-// [POST] 53 : 管理者新增異動通知
-async function post_Changeinfo(req, res, next) {
+// 「notification 寫入鎖」：交易內第一句，依 tour_id 遞增對 tour 取 FOR KEY SHARE（與刪除商品的 FOR UPDATE 互斥）。
+// 鎖到的列數少於 id 數 → 有行程已不存在，ROLLBACK 後回 404 並回傳 null。
+async function lockChangeTours(client, res, ids) {
+  const locked = await client.query(
+    'SELECT tour_id FROM public."tour" WHERE tour_id = ANY($1::uuid[]) ORDER BY tour_id FOR KEY SHARE',
+    [ids]
+  );
+  if (locked.rowCount < ids.length) {
+    await client.query('ROLLBACK');
+    resStatus({ res, status: 404, message: '查無此項目' });
+    return null;
+  }
+  return locked.rows;
+}
+
+// 去重（validator 已轉小寫），再依 tour_id 遞增處理
+function uniqueTourIds(tour_ids) {
+  return [...new Set(tour_ids)].sort();
+}
+
+// 回傳 null 表示請求已回應（404／409）；交易內的共用外殼：BEGIN、錯誤一律 ROLLBACK（包 try/catch）、釋放連線
+async function inChangeTransaction(res, next, work, onError) {
+  let client;
   try {
-    const { tour_ids, message } = req.body;
-
-    const insertPromises = tour_ids.map((tour_id) => pool.query(
-        'INSERT INTO public."notification" (tour_id, type, change_desc) VALUES ($1, $2, $3)',
-        [tour_id, "異動", message]
-      )
-    );
-    await Promise.all(insertPromises);
-
-    resStatus({
-      res: res,
-      status: 200,
-      message: '新增成功',
-    });
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await work(client);
   } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* 連線已斷，交由 release 處理 */ }
+    }
+    if (onError && onError(error)) return;
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
+  } finally {
+    if (client) client.release();
   }
+}
+
+// [POST] 53 : 管理者新增異動通知
+async function post_Changeinfo(req, res, next) {
+  const ids = uniqueTourIds(req.body.tour_ids);
+  const { message } = req.body;
+
+  await inChangeTransaction(
+    res,
+    next,
+    async (client) => {
+      const locked = await lockChangeTours(client, res, ids);
+      if (locked === null) return;
+
+      // [409] 這批行程已有異動通知（促銷不擋）；整批不寫
+      const existing = await client.query(
+        `SELECT 1 FROM public."notification" WHERE tour_id = ANY($1::uuid[]) AND type = '異動' LIMIT 1`,
+        [ids]
+      );
+      if (existing.rowCount > 0) {
+        await client.query('ROLLBACK');
+        resStatus({ res, status: 409, message: '已存在異動通知' });
+        return;
+      }
+
+      // 依 tour_id 遞增逐筆 INSERT（只寫 type = '異動'）
+      for (const { tour_id } of locked) {
+        await client.query(
+          'INSERT INTO public."notification" (tour_id, type, change_desc) VALUES ($1, $2, $3)',
+          [tour_id, '異動', message]
+        );
+      }
+      await client.query('COMMIT');
+
+      resStatus({ res, status: 200, message: '新增成功' });
+    },
+    (error) => {
+      // 並行的另一個交易先寫入同一 (tour_id, '異動')：唯一約束 23505 → 409
+      if (error && error.code === '23505') {
+        resStatus({ res, status: 409, message: '已存在異動通知' });
+        return true;
+      }
+      return false;
+    }
+  );
 }
 
 // [GET] 54 : 管理者查看異動通知
 async function get_Changeinfo(req, res, next) {
   try {
-    const { status, country, region, create_date, keyword, page = 1, limit = 10 } = req.query;
+    const { status, country, region, keyword, has_change, page, limit } = req.query;
+    const kw = keyword ? `%${escapeLike(keyword)}%` : null;
 
-    const conditions = [];
-    const values = [];
-    let index = 1;
-    if (status) {
-      conditions.push(`"上下架狀態" = $${index++}`);
-      values.push(status);
-    }
-    if (country) {
-      conditions.push(`"所屬國家" = $${index++}`);
-      values.push(country);
-    }
-    if (region) {
-      conditions.push(`"所屬地區" = $${index++}`);
-      values.push(region);
-    }
-    if (create_date) {
-      conditions.push(`"建立時間" = $${index++}`);
-      values.push(create_date);
-    }
-    if (keyword) {
-      conditions.push(`("旅遊名稱" ILIKE $${index} OR "旅遊描述" ILIKE $${index})`);
-      values.push(`%${keyword}%`);
-      index++;
-    }
+    const { rows } = await pool.query(
+      `WITH filtered AS (
+         SELECT tb."旅遊編號", tb."上下架狀態", tb."通知狀態", tb."旅遊名稱", tb."旅遊描述", tb."所屬國家", tb."所屬地區",
+                tb."建立時間", tb."價錢", tb."旅遊代表圖 Url", tb."異動通知內容"
+         FROM public."tour_base" tb
+         WHERE ($1::int IS NULL OR tb."上下架狀態" = $1::int)
+           AND ($2::text IS NULL OR tb."所屬國家" = $2::text)
+           AND ($3::text IS NULL OR tb."所屬地區" = $3::text)
+           AND ($4::text IS NULL OR tb."旅遊名稱" ILIKE $4::text ESCAPE '\\' OR tb."旅遊描述" ILIKE $4::text ESCAPE '\\')
+           AND ($5::boolean IS NULL OR EXISTS (
+                 SELECT 1 FROM public."notification" n WHERE n.tour_id = tb."旅遊編號" AND n.type = '異動'
+               ) = $5::boolean)
+       )
+       SELECT p.*, t.total
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN LATERAL (
+         SELECT * FROM filtered ORDER BY "建立時間" DESC, "旅遊編號" LIMIT $6 OFFSET $7
+       ) p ON TRUE
+       ORDER BY p."建立時間" DESC, p."旅遊編號"`,
+      [status || null, country || null, region || null, kw, has_change === undefined ? null : has_change, limit, (page - 1) * limit]
+    );
 
-    // 分頁設定
-    const offset = (Number(page) - 1) * Number(limit);
-    values.push(limit);
-    values.push(offset);
-
-    const whereSQL = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const select = '旅遊編號, 上下架狀態, 通知狀態, 旅遊名稱, 旅遊描述, 所屬國家, 所屬地區, 建立時間, 價錢, "旅遊代表圖 Url"';
-  
-    const query = `
-      SELECT ${select} FROM public."tour_base"
-      ${whereSQL}
-      ORDER BY "建立時間" DESC
-      LIMIT $${index++}
-      OFFSET $${index}
-    `;
-    const repo = await pool.query(query, values);
+    const data = rows.filter((row) => row['旅遊編號'] !== null).map(({ total, ...row }) => row);
 
     resStatus({
       res: res,
       status: 200,
       message: '查詢成功',
-      dbdata: repo.rows,
+      dbdata: { data, total: rows[0].total },
     });
   } catch (error) {
     // [HTTP 500] 伺服器異常
     console.error('❌ 伺服器內部錯誤:', error);
     next(error);
   }
+}
+
+// 改／刪共用：鎖行程 → 鎖 type = '異動' 的列（少於行程數 → 404）→ 執行 apply
+async function changeWriteTransaction(req, res, next, apply) {
+  const ids = uniqueTourIds(req.body.tour_ids);
+
+  await inChangeTransaction(res, next, async (client) => {
+    const locked = await lockChangeTours(client, res, ids);
+    if (locked === null) return;
+
+    const rows = await client.query(
+      `SELECT notification_id FROM public."notification"
+       WHERE tour_id = ANY($1::uuid[]) AND type = '異動' ORDER BY tour_id FOR UPDATE`,
+      [ids]
+    );
+    if (rows.rowCount < ids.length) {
+      await client.query('ROLLBACK');
+      resStatus({ res, status: 404, message: '查無此項目' });
+      return;
+    }
+
+    const message = await apply(client, ids);
+    await client.query('COMMIT');
+    resStatus({ res, status: 200, message });
+  });
 }
 
 // [PATCH] 55 : 管理者修改異動通知
-async function patch_Changeinfo(req, res, next){
-  try{
-    const { tour_ids, message } = req.body;
-    const updatePromises = tour_ids.map((tour_id) => pool.query(
-        'UPDATE public."notification" SET change_desc = $1 WHERE tour_id = $2',
-        [message, tour_id]
-      )
+async function patch_Changeinfo(req, res, next) {
+  const { message } = req.body;
+  await changeWriteTransaction(req, res, next, async (client, ids) => {
+    await client.query(
+      `UPDATE public."notification" SET change_desc = $1 WHERE tour_id = ANY($2::uuid[]) AND type = '異動'`,
+      [message, ids]
     );
-    await Promise.all(updatePromises);
-
-    resStatus({
-      res: res,
-      status: 200,
-      message: '更新成功',
-    });
-  } catch (error) {
-    // [HTTP 500] 伺服器異常
-    console.error('❌ 伺服器內部錯誤:', error);
-    next(error);
-  }
+    return '更新成功';
+  });
 }
 
 // [DELETE] 56 : 管理者刪除異動通知
-async function delete_Changeinfo(req, res, next){
-  try {
-    const { tour_ids } = req.body;
-
-    const deletePromises = tour_ids.map((tour_id) =>
-      pool.query('DELETE FROM public."notification" WHERE tour_id = $1', [tour_id])
+async function delete_Changeinfo(req, res, next) {
+  await changeWriteTransaction(req, res, next, async (client, ids) => {
+    await client.query(
+      `DELETE FROM public."notification" WHERE tour_id = ANY($1::uuid[]) AND type = '異動'`,
+      [ids]
     );
-    await Promise.all(deletePromises);
-
-    resStatus({
-      res: res,
-      status: 200,
-      message: '刪除成功',
-    });
-  } catch (error) {
-    // [HTTP 500] 伺服器異常
-    console.error('❌ 伺服器內部錯誤:', error);
-    next(error);
-  }
+    return '刪除成功';
+  });
 }
 
 // [GET] 編號 68 : 管理者查看使用者的優惠卷清單

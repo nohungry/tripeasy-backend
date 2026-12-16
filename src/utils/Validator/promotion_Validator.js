@@ -1,22 +1,8 @@
 const Joi = require('joi');
-const { pagingSchema, NO_CONTROL_CHARS } = require('./paging_Validator');
+const { pagingSchema, NO_CONTROL_CHARS, tourId, TOUR_REQUIRED } = require('./paging_Validator');
 const { strictDate } = require('../dateRules');
 
-const TOUR_REQUIRED = '請選擇至少一個行程';
-const TOUR_FORMAT = '「行程」編號格式不正確';
 const MAX_TOURS = 50;
-
-// Joi 的 uuid() 也接受括號、冒號、無連字號等寫法，PG 的 uuid 不收（22P02 → 500），所以再限定標準 8-4-4-4-12
-const tourId = Joi.string()
-  .uuid({ version: 'uuidv4' })
-  .pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
-  .lowercase()
-  .messages({
-    'string.base': TOUR_FORMAT,
-    'string.empty': TOUR_FORMAT,
-    'string.guid': TOUR_FORMAT,
-    'string.pattern.base': TOUR_FORMAT,
-  });
 
 // 單一 UUID 或 1–50 個 UUID 的陣列。用 conditional 而不是 try，才分得出「空陣列」與「格式錯」。
 // 超過 50 個沒有指定訊息，走 userMessage 的通用訊息。
