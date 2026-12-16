@@ -1,5 +1,6 @@
 const Joi = require('joi');
-const { pagingSchema, MULTILINE_TEXT } = require('./paging_Validator');
+const { pagingSchema, MULTILINE_TEXT, standardUuid } = require('./paging_Validator');
+const { strictDate } = require('../dateRules');
 
 const COUPON_ID_REQUIRED = '請選擇至少一張優惠券';
 const COUPON_ID_FORMAT = '「優惠券」編號格式不正確';
@@ -13,14 +14,7 @@ const END_DATE_REQUIRED = '請填寫「到期日」';
 const END_DATE_INVALID = '「到期日」必須是合法日期';
 const DESC_REQUIRED = '請填寫「優惠券說明」';
 
-const idItem = (format) =>
-  Joi.string()
-    .uuid({ version: 'uuidv4' })
-    .messages({
-      'string.base': format,
-      'string.empty': format,
-      'string.guid': format,
-    });
+const idItem = standardUuid;
 
 // 單一 id 或 id 陣列：缺或空陣列 → required；元素格式錯 → format
 const idList = (required, format) =>
@@ -40,12 +34,7 @@ const baseSchema = Joi.object({
 
   user_ids: idList(USER_ID_REQUIRED, USER_ID_FORMAT),
 
-  user_id: Joi.string().uuid({ version: 'uuidv4' }).messages({
-    'string.base': USER_ID_FORMAT,
-    'string.empty': USER_ID_FORMAT,
-    'string.guid': USER_ID_FORMAT,
-    'any.required': USER_ID_FORMAT,
-  }),
+  user_id: standardUuid(USER_ID_FORMAT).messages({ 'any.required': USER_ID_FORMAT }),
 
   // 代碼固定 6 碼大寫英數（V10 之後 DB 唯一）
   coupon: Joi.string()
@@ -57,9 +46,11 @@ const baseSchema = Joi.object({
       'any.required': CODE_REQUIRED,
     }),
 
-  end_date: Joi.date().iso().messages({
-    'date.base': END_DATE_INVALID,
-    'date.format': END_DATE_INVALID,
+  // 只收 YYYY-MM-DD 且為真實日期（不存在的日期如 2026-02-30 在 PG 會 500）；寫入時為當天 00:00:00
+  end_date: strictDate('到期日').optional().messages({
+    'any.invalid': END_DATE_INVALID,
+    'string.base': END_DATE_INVALID,
+    'string.empty': END_DATE_INVALID,
     'any.required': END_DATE_REQUIRED,
   }),
 
@@ -81,12 +72,7 @@ const baseSchema = Joi.object({
     'any.required': DESC_REQUIRED,
   }),
 
-  coupon_id: Joi.string().uuid({ version: 'uuidv4' }).messages({
-    'string.base': COUPON_ID_FORMAT,
-    'string.empty': COUPON_ID_FORMAT,
-    'string.guid': COUPON_ID_FORMAT,
-    'any.required': COUPON_ID_FORMAT,
-  }),
+  coupon_id: standardUuid(COUPON_ID_FORMAT).messages({ 'any.required': COUPON_ID_FORMAT }),
 });
 
 const createCouponSchema = baseSchema.fork(
