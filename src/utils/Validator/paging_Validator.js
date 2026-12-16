@@ -15,7 +15,8 @@ const MULTILINE_TEXT = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
 const TOUR_REQUIRED = '請選擇至少一個行程';
 const TOUR_FORMAT = '「行程」編號格式不正確';
 
-// Joi 的 uuid() 也接受括號、冒號、無連字號等寫法，PG 的 uuid 不收（22P02 → 500），所以再限定標準 8-4-4-4-12；轉小寫讓比對與 PG 回傳一致
+// Joi 的 uuid() 也接受括號、中括號、冒號、大括號、無連字號等寫法：括號、中括號、冒號 PG 不收（22P02 → 500）；
+// 大括號與無連字號 PG 會收，但行程查無而回 404 而不是 400。所以再限定標準 8-4-4-4-12；轉小寫讓比對與 PG 回傳一致
 const tourId = Joi.string()
   .uuid({ version: 'uuidv4' })
   .pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)

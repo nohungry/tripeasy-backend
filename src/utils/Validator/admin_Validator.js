@@ -6,7 +6,6 @@ const supportedLanguages = ['zh-TW', 'en-US'];
 // 僅 userPurview（PATCH /members/roles）接受五種角色值與小寫 'user'（utils/roles.js 的 changeRoles 寫入前正規化成 'User'）；
 // 列表篩選 userinfoSchema 只收 ROLES
 const supportedRoles = [...ROLES, 'user'];
-const supportedStatuses = ['','1', '2'];
 
 // UUID 驗證
 const UUIDField = Joi.string()
@@ -18,12 +17,6 @@ const UUIDField = Joi.string()
     'string.empty': 'ID 不可為空',
   });
 
-// 不為空值的字串
-const nonEmptyString = Joi.string().min(1).required().messages({
-  'string.base': '欄位必須為字串',
-  'string.empty': '欄位不得為空',
-  'any.required': '欄位為必填欄位',
-});
 // 字串驗證
 const stringField = Joi.string().allow(null, '').messages({
   'string.base': '欄位必須為字串',
@@ -35,18 +28,6 @@ const langSchema = Joi.string().valid(...supportedLanguages).required().messages
     'any.only': '語系僅支援 zh-TW 或 en-US',
     'string.empty': '語系不得為空',
   });
-
-// 分頁驗證
-const limitSchema = Joi.number().integer().min(1).required().messages({
-  'number.base': 'limit 必須為數字',
-  'number.min': 'limit 必須為正整數',
-  'any.required': 'limit 為必填欄位',
-});
-const pageSchema = Joi.number().integer().min(1).required().messages({
-  'number.base': 'page 必須為數字',
-  'number.min': 'page 必須為正整數',
-  'any.required': 'page 為必填欄位',
-});
 
 // 42
 const userinfoSchema = pagingSchema.keys({

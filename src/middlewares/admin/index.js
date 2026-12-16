@@ -151,7 +151,7 @@ async function post_Changeinfo(req, res, next) {
   next();
 }
 
-// [GET] 54 : 管理者查看異動通知（未知參數忽略）（只驗證；行程是否存在由 controller 在交易內鎖定時判斷）
+// [GET] 54 : 管理者查看異動通知（只驗證；未知參數忽略）
 async function get_Changeinfo(req, res, next) {
   const { error, value } = isValidator.getChangeinfo.validate(req.query ?? {}, { abortEarly: false, stripUnknown: true });
   if (error) {

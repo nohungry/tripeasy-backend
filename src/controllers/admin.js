@@ -151,7 +151,8 @@ function uniqueTourIds(tour_ids) {
   return [...new Set(tour_ids)].sort();
 }
 
-// 回傳 null 表示請求已回應（404／409）；交易內的共用外殼：BEGIN、錯誤一律 ROLLBACK（包 try/catch）、釋放連線
+// 交易內的共用外殼：BEGIN → work(client)；work 自己負責 COMMIT，或在回 404／409 前自己 ROLLBACK 後直接 return（此時外殼什麼都不做）。
+// work 丟出錯誤時：ROLLBACK（包 try/catch）→ onError 回傳 true 表示已回應（例如 23505 → 409），否則交給 next(error)；最後一律釋放連線
 async function inChangeTransaction(res, next, work, onError) {
   let client;
   try {
