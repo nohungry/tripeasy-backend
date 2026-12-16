@@ -46,7 +46,7 @@ const baseSchema = Joi.object({
       'any.required': CODE_REQUIRED,
     }),
 
-  // 只收 YYYY-MM-DD 且為真實日期（不存在的日期如 2026-02-30 在 PG 會 500）；寫入時為當天 00:00:00
+  // 只收 YYYY-MM-DD 且為真實日期（不存在的日期如 2026-02-30 在 PG 會 500）；POST 存當天 23:59:59；/expiry、/update 目前仍存 00:00:00，待 Task 6 修正
   end_date: strictDate('到期日').optional().messages({
     'any.invalid': END_DATE_INVALID,
     'string.base': END_DATE_INVALID,
