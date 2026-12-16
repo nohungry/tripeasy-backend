@@ -78,7 +78,7 @@ async function get_DetailCoupon(req, res, next) {
 // [PATCH] 編號 64 : 管理者修改優惠卷細項
 async function patch_DetailCoupon(req, res, next) {
   const { error: paramsError } = coupon_Validator.getCouponDetailSchema.validate(req.params);
-  const { error: bodyError } = coupon_Validator.updateCouponSchema.validate(req.body);
+  const { error: bodyError, value } = coupon_Validator.updateCouponSchema.validate(req.body);
 
   // [HTTP 400] 資料錯誤
   if (paramsError || bodyError) {
@@ -100,32 +100,24 @@ async function patch_DetailCoupon(req, res, next) {
     return;
   }
 
-  // [HTTP 409] 優惠卷代碼重複
-  const result = await pool.query('SELECT * FROM public."coupon" where code = $1', [
-    req.body.coupon,
-  ]);
-
-  if (result.rowCount > 0) {
-    resStatus({
-      res: res,
-      status: 409,
-      message: '優惠卷代碼重複',
-    });
-    return;
-  }
+  // 只寫回已 trim 的說明（有送才寫）；其餘欄位維持原值。代碼重複改在 controller 的交易內檢查（排除自己）
+  if (value.description !== undefined) req.body.description = value.description;
 
   next();
 }
 
 // [PATCH] 編號 65 : 管理者修改優惠卷結束期限
 async function patch_endDateCoupon(req, res, next) {
-  const { error } = coupon_Validator.updateCouponExpirySchema.validate(req.body);
+  const { error, value } = coupon_Validator.updateCouponExpirySchema.validate(req.body);
 
   // [HTTP 400] 資料錯誤
   if (error) {
     resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
+
+  // 只寫回驗證後的（小寫）編號，存在檢查與後續比對才不會因大小寫誤判；end_date 維持原字串
+  req.body.coupon_ids = value.coupon_ids;
 
   // [HTTP 404] 查無此優惠卷
   const { coupon_ids } = req.body;
@@ -136,7 +128,7 @@ async function patch_endDateCoupon(req, res, next) {
   );
 
   const foundIds = couponRepo.rows.map((row) => row.coupon_id);
-  const missingIds = couponIdList.filter((id) => !foundIds.includes(id));
+  const missingIds = [...new Set(couponIdList.filter((id) => !foundIds.includes(id)))];
 
   if (missingIds.length > 0) {
     return resStatus({
@@ -151,13 +143,16 @@ async function patch_endDateCoupon(req, res, next) {
 
 // [DETELE] 編號 66 : 管理者刪除優惠卷
 async function delete_Coupon(req, res, next) {
-  const { error } = coupon_Validator.deleteCouponSchema.validate(req.body);
+  const { error, value } = coupon_Validator.deleteCouponSchema.validate(req.body);
 
   // [HTTP 400] 資料錯誤
   if (error) {
     resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
+
+  // 只寫回驗證後的（小寫）編號
+  req.body.coupon_ids = value.coupon_ids;
 
   // [HTTP 404] 查無此優惠卷
   const { coupon_ids } = req.body;
@@ -168,7 +163,7 @@ async function delete_Coupon(req, res, next) {
   );
 
   const foundIds = couponRepo.rows.map((row) => row.coupon_id);
-  const missingIds = couponIdList.filter((id) => !foundIds.includes(id));
+  const missingIds = [...new Set(couponIdList.filter((id) => !foundIds.includes(id)))];
 
   if (missingIds.length > 0) {
     return resStatus({
@@ -183,13 +178,16 @@ async function delete_Coupon(req, res, next) {
 
 // [POST] 編號 67 : 管理者綁定優惠卷
 async function post_assign_Coupon(req, res, next) {
-  const { error } = coupon_Validator.postCouponAssignSchema.validate(req.body);
+  const { error, value } = coupon_Validator.postCouponAssignSchema.validate(req.body);
 
   // [HTTP 400] 資料錯誤
   if (error) {
     resStatus({ res, status: 400, message: userMessage(error) });
     return;
   }
+
+  // 只寫回驗證後的（小寫）編號
+  req.body.user_ids = value.user_ids;
 
   // [HTTP 404] 查無此使用者
   const { user_ids } = req.body;

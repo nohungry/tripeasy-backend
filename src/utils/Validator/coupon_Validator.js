@@ -6,6 +6,7 @@ const COUPON_ID_REQUIRED = '請選擇至少一張優惠券';
 const COUPON_ID_FORMAT = '「優惠券」編號格式不正確';
 const USER_ID_REQUIRED = '請選擇至少一位會員';
 const USER_ID_FORMAT = '「會員」編號格式不正確';
+const USER_ID_UNIQUE = '會員清單不可重複';
 const CODE_REQUIRED = '請填寫「優惠券代碼」';
 const CODE_FORMAT = '「優惠券代碼」必須是 6 碼大寫英數組合';
 const AMOUNT_REQUIRED = '請填寫「折抵金額」';
@@ -16,23 +17,27 @@ const DESC_REQUIRED = '請填寫「優惠券說明」';
 
 const idItem = standardUuid;
 
-// 單一 id 或 id 陣列：缺或空陣列 → required；元素格式錯 → format
-const idList = (required, format) =>
-  Joi.alternatives()
-    .try(idItem(format), Joi.array().items(idItem(format)).min(1))
-    .messages({
-      'alternatives.match': format,
-      'alternatives.types': format,
-      'any.required': required,
-      'array.min': required,
-      'array.base': format,
-      'array.includes': format,
-    });
+// 單一 id 或 id 陣列：缺或空陣列 → required；元素格式錯 → format；unique 為不可重複的訊息（元素已轉小寫，大小寫不同的同一個 id 也算重複）
+const idList = (required, format, unique) => {
+  const list = Joi.array().items(idItem(format)).min(1);
+  const messages = {
+    'alternatives.match': format,
+    'alternatives.types': format,
+    'any.required': required,
+    'array.min': required,
+    'array.base': format,
+    'array.includes': format,
+  };
+  if (unique) messages['array.unique'] = unique;
+  return Joi.alternatives()
+    .try(idItem(format), unique ? list.unique() : list)
+    .messages(messages);
+};
 
 const baseSchema = Joi.object({
   coupon_ids: idList(COUPON_ID_REQUIRED, COUPON_ID_FORMAT),
 
-  user_ids: idList(USER_ID_REQUIRED, USER_ID_FORMAT),
+  user_ids: idList(USER_ID_REQUIRED, USER_ID_FORMAT, USER_ID_UNIQUE),
 
   user_id: standardUuid(USER_ID_FORMAT).messages({ 'any.required': USER_ID_FORMAT }),
 
@@ -46,7 +51,7 @@ const baseSchema = Joi.object({
       'any.required': CODE_REQUIRED,
     }),
 
-  // 只收 YYYY-MM-DD 且為真實日期（不存在的日期如 2026-02-30 在 PG 會 500）；POST 存當天 23:59:59；/expiry、/update 目前仍存 00:00:00，待 Task 6 修正
+  // 只收 YYYY-MM-DD 且為真實日期（不存在的日期如 2026-02-30 在 PG 會 500）；POST、/expiry、/update 都存當天 23:59:59（`$n::date + time '23:59:59'`）
   end_date: strictDate('到期日').optional().messages({
     'any.invalid': END_DATE_INVALID,
     'string.base': END_DATE_INVALID,
