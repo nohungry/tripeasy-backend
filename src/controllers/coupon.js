@@ -8,7 +8,7 @@ async function post_admin_coupon(req, res, next) {
   try {
     const result = await pool.query(
       `INSERT INTO public."coupon" (code, discount, description, expire_date)
-        VALUES ($1, $2, $3, $4)`,
+        VALUES ($1, $2, $3, $4::date + time '23:59:59')`,
       [coupon, discount_amount, description, end_date]
     );
 
