@@ -8,7 +8,9 @@ const {
   cancelOrder,
   ORDER_STATUS,
   computePayable,
+  orderDeadlineSql,
   orderTimeoutMinutes,
+  paymentInProgressSql,
   tradeLimitSeconds,
 } = require('../utils/trade');
 const { orderColumns, baseFields, orderItems, orderPayments } = require('../utils/orderRead');
@@ -438,15 +440,26 @@ async function post_cancelOrder(req, res, next) {
 async function get_adminOrders(req, res, next) {
   try {
     const { page, limit, payment_status, keyword, date_from, date_to } = req.query;
-    const statuses = payment_status ? payment_status.split(',').map(Number) : null;
+    // payment_status 逗號清單：數字項是原始狀態，pending／overdue 是衍生狀態；各項以 OR 合併
+    const tokens = payment_status ? payment_status.split(',') : [];
+    const statuses = tokens.filter((t) => t !== 'pending' && t !== 'overdue').map(Number);
+    const wantPending = tokens.includes('pending');
+    const wantOverdue = tokens.includes('overdue');
+    const deadline = orderDeadlineSql('o.created_at', '$1');
+    const inProgress = paymentInProgressSql('o.order_id', '$2');
     const kw = keyword ? escapeLike(keyword) : null;
 
-    // $1 期限分鐘、$2 交易時限秒（orderColumns 用）、$3 狀態、$4 關鍵字、$5／$6 日期、$7 limit、$8 offset
+    // $1 期限分鐘、$2 交易時限秒（orderColumns 與衍生狀態共用）、$3 數字狀態、$4 關鍵字、$5／$6 日期、$7 limit、$8 offset、
+    // $9 有無狀態篩選、$10 要待付款、$11 要已逾時（衍生狀態的 SQL 與 orderColumns 的 is_overdue／can_continue_payment 同一段）
     const { rows } = await pool.query(
       `WITH filtered AS (
          SELECT o.order_id, o.created_at, o.payment_status, u.name, u.email
          FROM public."orders" o JOIN public."user" u ON u.user_id = o.user_id
-         WHERE ($3::int[] IS NULL OR o.payment_status = ANY($3::int[]))
+         WHERE (NOT $9::boolean
+                OR o.payment_status = ANY($3::int[])
+                OR ($10::boolean AND o.payment_status IN (-1, 0) AND (${inProgress} OR now() < ${deadline}))
+                OR ($11::boolean AND (o.payment_status = 4
+                    OR (o.payment_status IN (-1, 0) AND NOT ${inProgress} AND now() >= ${deadline}))))
            AND ($4::text IS NULL
                 OR o.order_id::text ILIKE $4::text || '%' ESCAPE '\\'
                 OR u.email ILIKE '%' || $4::text || '%' ESCAPE '\\')
@@ -477,6 +490,9 @@ async function get_adminOrders(req, res, next) {
         date_to || null,
         limit,
         (page - 1) * limit,
+        tokens.length > 0,
+        wantPending,
+        wantOverdue,
       ]
     );
 
