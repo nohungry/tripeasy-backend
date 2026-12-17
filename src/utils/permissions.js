@@ -7,7 +7,7 @@ const PERMISSIONS = Object.freeze({
     'product:read', 'product:write', 'changeinfo:read', 'changeinfo:write',
     'promotion:read', 'promotion:write', 'coupon:read', 'coupon:write',
     'member:read', 'order:read', 'order:refund', 'order:cancel',
-    'role:write', 'service:reply',
+    'role:write', 'service:reply', 'faq:write',
   ]),
   product_manager: Object.freeze([
     'product:read', 'product:write', 'changeinfo:read', 'changeinfo:write',
@@ -17,7 +17,7 @@ const PERMISSIONS = Object.freeze({
   ]),
   support: Object.freeze([
     'product:read', 'changeinfo:read', 'promotion:read', 'coupon:read', 'member:read',
-    'order:read', 'order:refund', 'order:cancel', 'service:reply',
+    'order:read', 'order:refund', 'order:cancel', 'service:reply', 'faq:write',
   ]),
   User: Object.freeze([]),
 });

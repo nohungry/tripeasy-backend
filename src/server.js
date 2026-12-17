@@ -24,6 +24,8 @@ const checkoutRouter = require('./routes/checkout');
 const adminRouter = require('./routes/admin');
 const promotionRouter = require('./routes/promotions');
 const couponRouter = require('./routes/coupons');
+const faqRouter = require('./routes/faq');
+const faqAdminRouter = require('./routes/faq_admin');
 const schedulerRouter = require('./routes/scheduler');
 const otherRouter = require('./routes/other');
 const newebpayRouter = require('./routes/newebpay');
@@ -133,6 +135,10 @@ app.use(`/api/${version}/web/scheduler`, schedulerRouter);
 
 // 編號 61~67 : 優惠卷
 app.use(`/api/${version}/admin/coupons`, couponRouter);
+
+// 常見問題：公開列表、後台管理
+app.use(`/api/${version}/faq`, faqRouter);
+app.use(`/api/${version}/admin/faq`, faqAdminRouter);
 
 // 編號 70~71 : 其他
 app.use(`/api/${version}/web/filter`, otherRouter);
