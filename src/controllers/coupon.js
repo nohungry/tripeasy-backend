@@ -277,7 +277,7 @@ async function delete_admin_coupon(req, res, next) {
     if ((await lockCoupons(client, res, ids)) === null) return;
 
     const bound = await client.query(
-      `SELECT DISTINCT coupon_id FROM public."user_coupon" WHERE coupon_id = ANY($1::uuid[])`,
+      `SELECT DISTINCT coupon_id FROM public."user_coupon" WHERE coupon_id = ANY($1::uuid[]) ORDER BY coupon_id`,
       [ids]
     );
     // [HTTP 409] 已綁定會員的券不能刪
@@ -372,6 +372,11 @@ async function post_admin_assigncoupon(req, res, next) {
     // [HTTP 404] 券在檢查之後被刪除
     if (error.code === '23503' && error.constraint === 'user_coupon_coupon_id_fkey') {
       resStatus({ res, status: 404, message: '查無此優惠卷' });
+      return;
+    }
+    // [HTTP 404] 會員在檢查之後被刪除（不列編號）
+    if (error.code === '23503' && error.constraint === 'user_coupon_user_id_fkey') {
+      resStatus({ res, status: 404, message: '查無部分會員' });
       return;
     }
     // [HTTP 500] 伺服器異常
