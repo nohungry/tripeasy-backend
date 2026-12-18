@@ -64,4 +64,100 @@ async function post_ticket(req, res, next) {
   }
 }
 
-module.exports = { post_ticket };
+// ---- 後台（service:reply）：客服單列表與明細（P6b Task 15）----
+const { escapeLike } = require('../utils/sqlText');
+
+// [GET] 後台客服單列表：status 篩選、keyword 比對主旨或會員 Email、新到舊（ticket_id 為 tie-break）
+async function get_adminTickets(req, res, next) {
+  try {
+    const { page, limit, keyword, status } = req.query;
+    const kw = keyword ? `%${escapeLike(keyword)}%` : null;
+
+    const { rows } = await pool.query(
+      `WITH filtered AS (
+         SELECT s.ticket_id, s.subject, s.status, s.mail_status, s.created_at, s.replied_at,
+                u.name AS member_name, u.email AS member_email
+         FROM public."service_ticket" s
+         JOIN public."user" u ON u.user_id = s.user_id
+         WHERE ($1::text IS NULL OR s.subject ILIKE $1 ESCAPE '\\' OR u.email ILIKE $1 ESCAPE '\\')
+           AND ($2::smallint IS NULL OR s.status = $2)
+       )
+       SELECT p.*, t.total
+       FROM (SELECT count(*)::int AS total FROM filtered) t
+       LEFT JOIN LATERAL (
+         SELECT * FROM filtered ORDER BY created_at DESC, ticket_id LIMIT $3 OFFSET $4
+       ) p ON TRUE
+       ORDER BY p.created_at DESC, p.ticket_id`,
+      [kw, status ?? null, limit, (page - 1) * limit]
+    );
+
+    resStatus({
+      res,
+      status: 200,
+      message: '查詢成功',
+      dbdata: {
+        data: rows
+          .filter((r) => r.ticket_id !== null)
+          .map((r) => ({
+            ticket_id: r.ticket_id,
+            subject: r.subject,
+            status: r.status,
+            mail_status: r.mail_status,
+            created_at: r.created_at,
+            replied_at: r.replied_at,
+            member: { name: r.member_name, email: r.member_email },
+          })),
+        total: rows[0].total,
+      },
+    });
+  } catch (error) {
+    // [HTTP 500] 伺服器異常
+    console.error('❌ 伺服器內部錯誤:', error);
+    next(error);
+  }
+}
+
+// [GET] 後台客服單明細（含會員與回覆者）
+async function get_adminTicket(req, res, next) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT s.ticket_id, s.subject, s.message, s.status, s.reply, s.replied_at, s.mail_status, s.created_at,
+              u.user_id AS member_id, u.name AS member_name, u.email AS member_email,
+              r.user_id AS replier_id, r.name AS replier_name
+       FROM public."service_ticket" s
+       JOIN public."user" u ON u.user_id = s.user_id
+       LEFT JOIN public."user" r ON r.user_id = s.replied_by
+       WHERE s.ticket_id = $1`,
+      [req.params.ticket_id]
+    );
+    // [HTTP 404] 查無此客服單
+    if (rows.length === 0) {
+      resStatus({ res, status: 404, message: '查無此客服單' });
+      return;
+    }
+    const r = rows[0];
+    resStatus({
+      res,
+      status: 200,
+      message: '查詢成功',
+      dbdata: {
+        ticket_id: r.ticket_id,
+        subject: r.subject,
+        message: r.message,
+        status: r.status,
+        reply: r.reply,
+        replied_at: r.replied_at,
+        replied_by: r.replier_id ? { user_id: r.replier_id, name: r.replier_name } : null,
+        mail_status: r.mail_status,
+        created_at: r.created_at,
+        member: { user_id: r.member_id, name: r.member_name, email: r.member_email },
+      },
+    });
+  } catch (error) {
+    // [HTTP 500] 伺服器異常
+    console.error('❌ 伺服器內部錯誤:', error);
+    next(error);
+  }
+}
+
+module.exports = { post_ticket, get_adminTickets, get_adminTicket };

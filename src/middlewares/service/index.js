@@ -19,4 +19,10 @@ function check(schema, source) {
 // [POST] 會員送出客服問題
 const postTicket = check(service_Validator.createTicketSchema, 'body');
 
-module.exports = { postTicket };
+// [GET] 後台客服單列表
+const getAdminTickets = check(service_Validator.ticketListSchema, 'query');
+
+// [GET] 後台客服單明細
+const getAdminTicket = check(service_Validator.ticketIdSchema, 'params');
+
+module.exports = { postTicket, getAdminTickets, getAdminTicket };

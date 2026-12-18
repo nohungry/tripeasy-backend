@@ -27,6 +27,7 @@ const couponRouter = require('./routes/coupons');
 const faqRouter = require('./routes/faq');
 const faqAdminRouter = require('./routes/faq_admin');
 const serviceRouter = require('./routes/service');
+const serviceAdminRouter = require('./routes/service_admin');
 const schedulerRouter = require('./routes/scheduler');
 const otherRouter = require('./routes/other');
 const newebpayRouter = require('./routes/newebpay');
@@ -143,6 +144,7 @@ app.use(`/api/${version}/admin/faq`, faqAdminRouter);
 
 // 客服：會員送出問題
 app.use(`/api/${version}/user/service`, serviceRouter);
+app.use(`/api/${version}/admin/service`, serviceAdminRouter);
 
 // 編號 70~71 : 其他
 app.use(`/api/${version}/web/filter`, otherRouter);
