@@ -59,8 +59,10 @@ const baseSchema = Joi.object({
     'any.required': END_DATE_REQUIRED,
   }),
 
-  discount_amount: Joi.number().greater(0).messages({
+  // 金額只收整數（0.4、100.5 等小數同樣回「必須大於 0」那句，計畫訊息表沒有整數專用文案）
+  discount_amount: Joi.number().integer().greater(0).messages({
     'number.base': AMOUNT_INVALID,
+    'number.integer': AMOUNT_INVALID,
     'number.greater': AMOUNT_INVALID,
     'number.unsafe': AMOUNT_INVALID,
     'number.infinity': AMOUNT_INVALID,
