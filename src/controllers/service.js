@@ -24,7 +24,13 @@ async function post_ticket(req, res, next) {
     client = await pool.connect();
     await client.query('BEGIN');
 
-    await client.query('SELECT user_id FROM public."user" WHERE user_id = $1 FOR NO KEY UPDATE', [id]);
+    const locked = await client.query('SELECT user_id FROM public."user" WHERE user_id = $1 FOR NO KEY UPDATE', [id]);
+    // [HTTP 401] auth 通過後、取得鎖之前會員被刪除：鎖到 0 列，往下 INSERT 會觸發 23503（500），所以先擋下，訊息同 utils/authToken.js 會員不存在時
+    if (locked.rowCount === 0) {
+      await rollbackQuietly(client);
+      resStatus({ res, status: 401, message: '無效的 token' });
+      return;
+    }
 
     const pending = await client.query(
       'SELECT count(*)::int AS n FROM public."service_ticket" WHERE user_id = $1 AND status = 0',
