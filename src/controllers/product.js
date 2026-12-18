@@ -1289,9 +1289,10 @@ async function patch_tourInfo(req, res, next) {
     // 沒有促銷列就不動，也不新增列
     await client.query(
       `UPDATE public."notification" n
-       SET promo_price = round(t.price * (100 - n.discount::int) / 100.0)
+       SET promo_price = round(t.price::numeric * (100 - n.discount::int) / 100.0)
        FROM public."tour" t
-       WHERE n.tour_id = t.tour_id AND t.tour_id = $1 AND n.type = '促銷'`,
+       WHERE n.tour_id = t.tour_id AND t.tour_id = $1 AND n.type = '促銷'
+         AND n.promo_price IS DISTINCT FROM round(t.price::numeric * (100 - n.discount::int) / 100.0)`,
       [tour_id]
     );
 

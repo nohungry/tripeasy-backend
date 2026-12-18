@@ -11,6 +11,7 @@ const CODE_REQUIRED = '請填寫「優惠券代碼」';
 const CODE_FORMAT = '「優惠券代碼」必須是 6 碼大寫英數組合';
 const AMOUNT_REQUIRED = '請填寫「折抵金額」';
 const AMOUNT_INVALID = '「折抵金額」必須大於 0';
+const AMOUNT_INTEGER = '「折抵金額」必須是大於 0 的整數';
 const END_DATE_REQUIRED = '請填寫「到期日」';
 const END_DATE_INVALID = '「到期日」必須是合法日期';
 const DESC_REQUIRED = '請填寫「優惠券說明」';
@@ -59,10 +60,10 @@ const baseSchema = Joi.object({
     'any.required': END_DATE_REQUIRED,
   }),
 
-  // 金額只收整數（0.4、100.5 等小數同樣回「必須大於 0」那句，計畫訊息表沒有整數專用文案）
+  // 金額只收整數：小數回「必須是大於 0 的整數」（Task 18 使用者裁決），0、負數維持「必須大於 0」
   discount_amount: Joi.number().integer().greater(0).messages({
     'number.base': AMOUNT_INVALID,
-    'number.integer': AMOUNT_INVALID,
+    'number.integer': AMOUNT_INTEGER,
     'number.greater': AMOUNT_INVALID,
     'number.unsafe': AMOUNT_INVALID,
     'number.infinity': AMOUNT_INVALID,

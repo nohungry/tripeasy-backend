@@ -150,7 +150,7 @@ async function post_admin_promotion(req, res, next) {
     for (const { tour_id } of locked) {
       await client.query(
         `INSERT INTO public."notification" (tour_id, type, discount, start_date, end_date, promo_price)
-         SELECT t.tour_id, '促銷', $2::int, $3::date, $4::date + time '23:59:59', round(t.price * (100 - $2::int) / 100.0)
+         SELECT t.tour_id, '促銷', $2::int, $3::date, $4::date + time '23:59:59', round(t.price::numeric * (100 - $2::int) / 100.0)
          FROM public."tour" t WHERE t.tour_id = $1::uuid
          ON CONFLICT (tour_id, type) DO UPDATE SET
            discount = EXCLUDED.discount,
