@@ -47,4 +47,9 @@ const ticketIdSchema = Joi.object({
   ticket_id: standardUuid(TICKET_ID_FORMAT).required().messages({ 'any.required': TICKET_ID_FORMAT }),
 });
 
-module.exports = { createTicketSchema, ticketListSchema, ticketIdSchema };
+// 後台回覆：只接受 reply（多行文字，先 trim，最長 2000 字）；狀態、回覆者、寄送狀態一律由後端決定
+const replyTicketSchema = Joi.object({
+  reply: text('回覆內容', 2000, MULTILINE_TEXT).required(),
+});
+
+module.exports = { createTicketSchema, ticketListSchema, ticketIdSchema, replyTicketSchema };

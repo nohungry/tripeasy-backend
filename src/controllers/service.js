@@ -160,4 +160,34 @@ async function get_adminTicket(req, res, next) {
   }
 }
 
-module.exports = { post_ticket, get_adminTickets, get_adminTicket };
+// ---- 後台（service:reply）：回覆與重寄（P6b Task 16）----
+const { replyTicket, resendReply } = require('../utils/serviceTicket');
+const { TradeError } = require('../utils/trade');
+
+// 回應一律在寄信完成之後才送出（寄信失敗是 200 + mail_status 'failed'，不是 500）
+async function respondWith(res, next, run, message) {
+  try {
+    const dbdata = await run();
+    resStatus({ res, status: 200, message, dbdata });
+  } catch (error) {
+    if (error instanceof TradeError) {
+      resStatus({ res, status: error.status, message: error.message });
+      return;
+    }
+    // [HTTP 500] 伺服器異常
+    console.error('❌ 伺服器內部錯誤:', error);
+    next(error);
+  }
+}
+
+// [POST] 回覆客服單
+function post_reply(req, res, next) {
+  return respondWith(res, next, () => replyTicket(req.params.ticket_id, req.user.id, req.body.reply), '回覆成功');
+}
+
+// [POST] 重寄寄送失敗的回覆
+function post_resend(req, res, next) {
+  return respondWith(res, next, () => resendReply(req.params.ticket_id), '重寄完成');
+}
+
+module.exports = { post_ticket, get_adminTickets, get_adminTicket, post_reply, post_resend };

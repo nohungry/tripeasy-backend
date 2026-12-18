@@ -25,4 +25,11 @@ const getAdminTickets = check(service_Validator.ticketListSchema, 'query');
 // [GET] 後台客服單明細
 const getAdminTicket = check(service_Validator.ticketIdSchema, 'params');
 
-module.exports = { postTicket, getAdminTickets, getAdminTicket };
+// [POST] 後台回覆：先驗證網址的 ticket_id，再驗證 body
+const replyTicketId = check(service_Validator.ticketIdSchema, 'params');
+const replyTicketBody = check(service_Validator.replyTicketSchema, 'body');
+
+// [POST] 後台重寄：只有網址的 ticket_id
+const resendTicket = check(service_Validator.ticketIdSchema, 'params');
+
+module.exports = { postTicket, getAdminTickets, getAdminTicket, replyTicketId, replyTicketBody, resendTicket };
