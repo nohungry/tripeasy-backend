@@ -1285,6 +1285,16 @@ async function patch_tourInfo(req, res, next) {
       ]
     );
 
+    // 已持有 tour 的 FOR UPDATE：同一交易內依 tour 的新價錢重算該行程「促銷」列的促銷價（公式同 controllers/promotion.js 的 upsert）；
+    // 沒有促銷列就不動，也不新增列
+    await client.query(
+      `UPDATE public."notification" n
+       SET promo_price = round(t.price * (100 - n.discount::int) / 100.0)
+       FROM public."tour" t
+       WHERE n.tour_id = t.tour_id AND t.tour_id = $1 AND n.type = '促銷'`,
+      [tour_id]
+    );
+
     const sub = body[allowedSub];
     if (sub !== undefined && (item === 'travel' || item === 'spot')) {
       const updated = await client.query(
