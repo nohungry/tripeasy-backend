@@ -54,7 +54,7 @@ async function post_user_Order(req, res, next) {
 
     const lines = await client.query(
       `SELECT ci.tour_id, ci.quantity, ci.start_date, ci.end_date, ci.room_type,
-              (tb."價錢" * ci.quantity)::float8 AS total_price,
+              (tb."價錢"::bigint * ci.quantity)::float8 AS total_price,
               (tb."促銷價錢" * ci.quantity)::float8 AS discount_price,
               (tb."上下架狀態" IS DISTINCT FROM 1
                  OR ci.start_date::date < $2::date) AS stale

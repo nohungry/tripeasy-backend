@@ -70,12 +70,13 @@ const baseSchema = Joi.object({
     'string.base': '「小分類」必須是文字',
     'string.empty': '「小分類」僅能為 hotel、food、spot 或 travel',
   }),
-  people: Joi.number().integer().min(1).required().messages({
+  people: Joi.number().integer().min(1).max(99).required().messages({
     'any.required': '請填寫「人數」',
     'number.base': '「人數」必須是數字',
     'number.integer': '「人數」必須是整數',
     'number.unsafe': '「人數」數值超出範圍',
     'number.min': '「人數」至少為 1 人',
+    'number.max': '「人數」最多為 99 人',
   }),
   options: Joi.when('item', {
     switch: [

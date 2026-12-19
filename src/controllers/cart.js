@@ -44,10 +44,15 @@ async function post_cartItem(req, res, next) {
 
     let cartItemRepo;
     if (existing.rowCount > 0) {
+      // 已鎖住 cart 與該列：合併後人數上限 99 以同一句 UPDATE 判斷，不會有競態
       cartItemRepo = await client.query(
-        'UPDATE public."cart_item" SET quantity = quantity + $2 WHERE cart_item_id = $1 RETURNING *',
+        'UPDATE public."cart_item" SET quantity = quantity + $2 WHERE cart_item_id = $1 AND quantity + $2 <= 99 RETURNING *',
         [existing.rows[0].cart_item_id, people]
       );
+      if (cartItemRepo.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return resStatus({ res, status: 400, message: '「人數」最多為 99 人' });
+      }
     } else {
       cartItemRepo = await client.query(
         'INSERT INTO public."cart_item" (cart_id,tour_id,quantity,start_date,end_date,room_type) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
